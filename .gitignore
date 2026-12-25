@@ -1,0 +1,47 @@
+# Codex/local agent state
+/.agents/
+
+# Local agent working memory
+/.workbuddy-ai/
+
+# Local capture artifacts
+/.tmp/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+*.log
+
+
+# Production data exports & secrets (never commit)
+engine/scripts/d1-export.json
+engine/scripts/d1-export.sql
+engine/deploy/.env.prod
+
+# AXIQRA local multi-agent relay worktrees & logs
+.axiqra-worktrees/
+.axiqra-relay-logs/
+.axiqra-context.md
+engine/scripts/build/
+engine/scripts/*.egg-info/
+
+# Local machine agent rule files
+AGENTS.md
+GEMINI.md
+.claude/settings.local.json
+engine/scripts/__pycache__/
+
+# Local UI prototype exports (root-level design drafts, keep untracked)
+/Flow*.png
+/Meridian*.png
+/Nexus*.png
+/Relay*.png
+/Stellar*.png
+/AXIQRA-*.png
+/AXIQRA-*.html
+/axiqra-*-demo/
+/axiqra-demo/
+/axiqra-relay-v7/
+
+# Local review draft
+/docs/reviews/2026-12-22-article-retrieval-upgrade-audit.md

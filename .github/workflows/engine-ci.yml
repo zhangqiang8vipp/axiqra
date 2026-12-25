@@ -1,0 +1,103 @@
+name: Engine & CLI CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "engine/**"
+      - ".github/workflows/engine-ci.yml"
+  pull_request:
+    paths:
+      - "engine/**"
+      - ".github/workflows/engine-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go-engine:
+    name: Go v2 Engine Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
+      - name: Run Go unit tests
+        run: go test -v ./...
+
+  python-cli:
+    name: Python War Room & Knowledge CLI Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Syntax check all CLI scripts
+        run: python -m py_compile engine/scripts/*.py
+      - name: Run Python unit test suite
+        run: python -m unittest discover -s engine/scripts -p "test_*.py" -v
+
+  live-db-gates:
+    name: Live DB Token & Stress Gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      paradedb:
+        image: paradedb/paradedb@sha256:1dd713d6ea329e63ff60cff28c910162909aa59b4fc233b074bfeabd850fbf4c
+        env:
+          POSTGRES_USER: axiqra_migrator
+          POSTGRES_PASSWORD: axiqra_dev_pass
+          POSTGRES_DB: axiqra
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U axiqra_migrator -d axiqra"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
+      - name: Token savings gate (conversation_read for_agent)
+        env:
+          AXIQRA_LIVE_DB_TEST: "1"
+          DATABASE_MIGRATOR_URL: postgres://axiqra_migrator:axiqra_dev_pass@127.0.0.1:5432/axiqra?sslmode=disable
+          DATABASE_APP_URL: postgres://axiqra_app:axiqra_app_dev@127.0.0.1:5432/axiqra?sslmode=disable
+          DATABASE_WORKER_URL: postgres://axiqra_worker:axiqra_worker_dev@127.0.0.1:5432/axiqra?sslmode=disable
+          APP_DB_PASSWORD: axiqra_app_dev
+          WORKER_DB_PASSWORD: axiqra_worker_dev
+        run: go test ./internal/mcp -run TestConversationReadTokenSavingsLive -count=1 -v -timeout 180s
+      - name: Conversation stress gate (REST + MCP)
+        env:
+          AXIQRA_LIVE_DB_TEST: "1"
+          DATABASE_MIGRATOR_URL: postgres://axiqra_migrator:axiqra_dev_pass@127.0.0.1:5432/axiqra?sslmode=disable
+          DATABASE_APP_URL: postgres://axiqra_app:axiqra_app_dev@127.0.0.1:5432/axiqra?sslmode=disable
+          DATABASE_WORKER_URL: postgres://axiqra_worker:axiqra_worker_dev@127.0.0.1:5432/axiqra?sslmode=disable
+          APP_DB_PASSWORD: axiqra_app_dev
+          WORKER_DB_PASSWORD: axiqra_worker_dev
+        run: go test ./internal/httpapi -run TestConversationStressLive -count=1 -v -timeout 240s

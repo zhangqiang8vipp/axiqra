@@ -1,0 +1,14 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "axiqra-knowledge",
+  "version": "1.0.0",
+  "description": "AXIQRA knowledge base skill and remote MCP server for portable Agent Plugins clients.",
+  "author": {
+    "name": "AXIQRA",
+    "url": "https://axiqra.com"
+  },
+  "homepage": "https://axiqra.com",
+  "repository": "https://github.com/zhangqiang8vipp/axiqra",
+  "license": "MIT",
+  "keywords": ["axiqra", "knowledge", "mcp", "rag", "文档", "知识库"]
+}

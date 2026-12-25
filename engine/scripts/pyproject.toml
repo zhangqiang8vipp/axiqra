@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "axiqra-cli"
+version = "2.6.0"
+description = "AXIQRA Local Multi-Agent War Room Relay, Doctor, Pipeline, Parallel Orchestrator & Two-Tier Knowledge Flywheel CLI"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+axiqra = "axiqra:main"
+
+[tool.setuptools]
+py-modules = [
+    "axiqra",
+    "axiqra_agent_bootstrap",
+    "axiqra_agent_journal",
+    "axiqra_context_sync",
+    "axiqra_curator",
+    "axiqra_doctor",
+    "axiqra_knowledge",
+    "axiqra_lease_guard",
+    "axiqra_merge_gate",
+    "axiqra_orchestrator",
+    "axiqra_relay",
+    "axiqra_sessions",
+]
