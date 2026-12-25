@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/axiqra/engine/internal/auth"
-	"github.com/axiqra/engine/internal/components"
 	"github.com/axiqra/engine/internal/db"
 	"github.com/axiqra/engine/internal/domain"
 	"github.com/axiqra/engine/internal/events"
@@ -35,7 +34,6 @@ type Document struct {
 	HeadVersionID     *uuid.UUID           `json:"head_version_id,omitempty"`
 	ContentMarkdown   string               `json:"content_markdown,omitempty"`
 	ContentSHA256     string               `json:"content_sha256"`
-	ComponentWarnings []components.Warning `json:"component_warnings,omitempty"`
 	Tags              []string             `json:"tags"`
 	E2EEEnabled       bool                 `json:"e2ee_enabled"`
 	E2EEKID           string               `json:"e2ee_kid,omitempty"`
@@ -71,11 +69,10 @@ type VersionSummary struct {
 type Service struct {
 	pool    *db.Pool
 	authSvc *auth.Service
-	catalog *components.Catalog
 }
 
-func NewService(pool *db.Pool, authSvc *auth.Service, catalog *components.Catalog) *Service {
-	return &Service{pool: pool, authSvc: authSvc, catalog: catalog}
+func NewService(pool *db.Pool, authSvc *auth.Service) *Service {
+	return &Service{pool: pool, authSvc: authSvc}
 }
 
 type CreateInput struct {
@@ -136,8 +133,6 @@ func (s *Service) Create(ctx context.Context, pc *domain.PrincipalContext, in Cr
 		in.Tags = []string{}
 	}
 
-	blocks, warnings := s.catalog.ParseAndValidate(in.ContentMarkdown)
-	warnJSON, _ := json.Marshal(warnings)
 	sha := security.SHA256Hex(in.ContentMarkdown)
 
 	docID := domain.NewID()
@@ -152,17 +147,17 @@ func (s *Service) Create(ctx context.Context, pc *domain.PrincipalContext, in Cr
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO documents (
 				id, tenant_id, workspace_id, space_id, slug, title, summary, ownership_type, owner_principal_id,
-				head_version, head_version_id, content_markdown, content_sha256, component_warnings, tags,
+				head_version, head_version_id, content_markdown, content_sha256, tags,
 				e2ee_enabled, e2ee_kid, e2ee_alg,
 				legacy_source_system, legacy_source_id, legacy_source_uri, created_by, updated_by
 			) VALUES (
 				$1, $2, $3, $4, $5, $6, $7, $8, $9,
-				1, $10, $11, $12, $13, $14,
-				$15, $16, $17,
-				NULLIF($18, ''), NULLIF($19, ''), NULLIF($20, ''), $21, $21
+				1, $10, $11, $12, $13,
+				$14, $15, $16,
+				NULLIF($17, ''), NULLIF($18, ''), NULLIF($19, ''), $20, $20
 			) RETURNING created_at
 		`, docID, pc.TenantID, workspaceID, in.SpaceID, in.Slug, in.Title, in.Summary, in.OwnershipType, pc.EffectiveUserID(),
-			verID, in.ContentMarkdown, sha, warnJSON, in.Tags,
+			verID, in.ContentMarkdown, sha, in.Tags,
 			in.E2EEEnabled, e2eeKID, e2eeAlg,
 			in.LegacySourceSystem, in.LegacySourceID, in.LegacySourceURI, pc.ActorID).Scan(&createdAt); err != nil {
 			return err
@@ -179,19 +174,6 @@ func (s *Service) Create(ctx context.Context, pc *domain.PrincipalContext, in Cr
 			) VALUES ($1, $2, $3, 1, TRUE, $4, $5, $6, $7, $8, $9, 'initial version')
 		`, verID, pc.TenantID, docID, in.ContentMarkdown, in.Title, sha, pc.ActorID, pc.OnBehalfOfID, changeSrc); err != nil {
 			return err
-		}
-
-		// Record any L3/attachment blob references declared in XCDP blocks
-		for _, blk := range blocks {
-			for _, a := range blk.Assets {
-				if bid, err := uuid.Parse(a.BlobID); err == nil {
-					_, _ = tx.Exec(ctx, `
-						INSERT INTO blob_refs (id, tenant_id, blob_id, document_id, document_version_id, block_id, purpose)
-						VALUES ($1, $2, $3, $4, $5, $6, $7)
-						ON CONFLICT DO NOTHING
-					`, domain.NewID(), pc.TenantID, bid, docID, verID, blk.BlockID, a.Purpose)
-				}
-			}
 		}
 
 		if err := events.EmitTx(ctx, tx, domain.EventEnvelope{
@@ -224,7 +206,6 @@ func (s *Service) Create(ctx context.Context, pc *domain.PrincipalContext, in Cr
 		HeadVersionID:     &verID,
 		ContentMarkdown:   in.ContentMarkdown,
 		ContentSHA256:     sha,
-		ComponentWarnings: warnings,
 		Tags:              in.Tags,
 		E2EEEnabled:       in.E2EEEnabled,
 		E2EEKID:           e2eeKID,
@@ -239,16 +220,15 @@ func (s *Service) Create(ctx context.Context, pc *domain.PrincipalContext, in Cr
 // Get fetches a document after enforcing real-time Fail-Closed space ACL.
 func (s *Service) Get(ctx context.Context, pc *domain.PrincipalContext, docID uuid.UUID) (*Document, error) {
 	var d Document
-	var warnRaw []byte
 	err := s.pool.WithTenantTx(ctx, pc.TenantID, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			SELECT id, tenant_id, workspace_id, space_id, slug, title, summary, ownership_type, owner_principal_id,
-			       head_version, head_version_id, content_markdown, content_sha256, component_warnings, tags,
+			       head_version, head_version_id, content_markdown, content_sha256, tags,
 			       e2ee_enabled, e2ee_kid, e2ee_alg, lifecycle_status, security_epoch, created_at, updated_at
 			FROM documents
 			WHERE id = $1 AND deleted_at IS NULL AND lifecycle_status != 'withdrawn'
 		`, docID).Scan(&d.ID, &d.TenantID, &d.WorkspaceID, &d.SpaceID, &d.Slug, &d.Title, &d.Summary, &d.OwnershipType, &d.OwnerPrincipalID,
-			&d.HeadVersion, &d.HeadVersionID, &d.ContentMarkdown, &d.ContentSHA256, &warnRaw, &d.Tags,
+			&d.HeadVersion, &d.HeadVersionID, &d.ContentMarkdown, &d.ContentSHA256, &d.Tags,
 			&d.E2EEEnabled, &d.E2EEKID, &d.E2EEAlg, &d.LifecycleStatus, &d.SecurityEpoch, &d.CreatedAt, &d.UpdatedAt)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -260,7 +240,6 @@ func (s *Service) Get(ctx context.Context, pc *domain.PrincipalContext, docID uu
 	if _, err := s.authSvc.AuthorizeSpace(ctx, pc, d.SpaceID, "viewer"); err != nil {
 		return nil, err
 	}
-	_ = json.Unmarshal(warnRaw, &d.ComponentWarnings)
 	return &d, nil
 }
 
@@ -342,7 +321,6 @@ type UpdateResult struct {
 	Merged            bool                 `json:"merged,omitempty"`
 	ProposalID        *uuid.UUID           `json:"proposal_id,omitempty"`
 	ConflictID        *uuid.UUID           `json:"conflict_id,omitempty"`
-	ComponentWarnings []components.Warning `json:"component_warnings,omitempty"`
 }
 
 // Update performs optimistic-locking CAS, space write_policy enforcement, automatic 3-way merge,
@@ -376,16 +354,15 @@ func (s *Service) Update(ctx context.Context, pc *domain.PrincipalContext, in Up
 
 	// Enforce write_policy: route to Proposal when required
 	if writePolicy == "all_propose" || (writePolicy == "ai_propose_only" && pc.ActorType == "agent") {
-		propID, warnings, err := s.CreateProposal(ctx, pc, in.DocumentID, in.BaseVersion, in.Title, in.ContentMarkdown, in.ChangeSummary)
+		propID, err := s.CreateProposal(ctx, pc, in.DocumentID, in.BaseVersion, in.Title, in.ContentMarkdown, in.ChangeSummary)
 		if err != nil {
 			return nil, err
 		}
 		return &UpdateResult{
-			Status:            "proposal_created",
-			DocumentID:        in.DocumentID,
-			HeadVersion:       curVer,
-			ProposalID:        &propID,
-			ComponentWarnings: warnings,
+			Status:      "proposal_created",
+			DocumentID:  in.DocumentID,
+			HeadVersion: curVer,
+			ProposalID:  &propID,
 		}, nil
 	}
 
@@ -459,8 +436,6 @@ func (s *Service) Update(ctx context.Context, pc *domain.PrincipalContext, in Up
 		changeSrc = "three_way_merge"
 	}
 
-	_, warnings := s.catalog.ParseAndValidate(finalContent)
-	warnJSON, _ := json.Marshal(warnings)
 	newSHA := security.SHA256Hex(finalContent)
 	newVerID := domain.NewID()
 	newVer := curVer + 1
@@ -505,18 +480,17 @@ func (s *Service) Update(ctx context.Context, pc *domain.PrincipalContext, in Up
 		if _, err := tx.Exec(ctx, `
 			UPDATE documents
 			SET title = $2,
-			    summary = CASE WHEN $9 THEN '' ELSE COALESCE($12::text,summary) END,
-			    tags = CASE WHEN $9 THEN '{}'::text[] ELSE COALESCE($13::text[],tags) END,
-			    content_markdown = $3, content_sha256 = $4, component_warnings = $5,
-			    e2ee_enabled = $9, e2ee_kid = $10, e2ee_alg = $11,
-			    head_version = $6, head_version_id = $7, updated_by = $8, updated_at = NOW()
+			    summary = CASE WHEN $8 THEN '' ELSE COALESCE($11::text,summary) END,
+			    tags = CASE WHEN $8 THEN '{}'::text[] ELSE COALESCE($12::text[],tags) END,
+			    content_markdown = $3, content_sha256 = $4,
+			    e2ee_enabled = $8, e2ee_kid = $9, e2ee_alg = $10,
+			    head_version = $5, head_version_id = $6, updated_by = $7, updated_at = NOW()
 			WHERE id = $1
-		`, in.DocumentID, finalTitle, finalContent, newSHA, warnJSON, newVer, newVerID, pc.ActorID, nextE2EE, nextKID, nextAlg, in.Summary, in.Tags); err != nil {
+		`, in.DocumentID, finalTitle, finalContent, newSHA, newVer, newVerID, pc.ActorID, nextE2EE, nextKID, nextAlg, in.Summary, in.Tags); err != nil {
 			return err
 		}
 		if nextE2EE {
 			_, _ = tx.Exec(ctx, `DELETE FROM document_chunks WHERE document_id = $1 AND is_public_snapshot = FALSE AND e2ee_enabled = FALSE`, in.DocumentID)
-			_, _ = tx.Exec(ctx, `UPDATE publications SET withdrawn_at = NOW(), is_current = FALSE WHERE source_document_id = $1 AND visibility IN ('public', 'unlisted') AND withdrawn_at IS NULL`, in.DocumentID)
 		} else if curE2EE && !nextE2EE {
 			_, _ = tx.Exec(ctx, `DELETE FROM document_chunks WHERE document_id = $1 AND is_public_snapshot = FALSE AND e2ee_enabled = TRUE`, in.DocumentID)
 		}
@@ -541,9 +515,8 @@ func (s *Service) Update(ctx context.Context, pc *domain.PrincipalContext, in Up
 		Status:            "updated",
 		DocumentID:        in.DocumentID,
 		HeadVersion:       newVer,
-		HeadVersionID:     &newVerID,
-		Merged:            merged,
-		ComponentWarnings: warnings,
+		HeadVersionID: &newVerID,
+		Merged:        merged,
 	}, nil
 }
 
@@ -612,13 +585,13 @@ func (s *Service) ReconstructVersion(ctx context.Context, tenantID, docID uuid.U
 }
 
 // CreateProposal records a PR-like change proposal without altering trunk.
-func (s *Service) CreateProposal(ctx context.Context, pc *domain.PrincipalContext, docID uuid.UUID, baseVer int, proposedTitle, proposedMD, rationale string) (uuid.UUID, []components.Warning, error) {
+func (s *Service) CreateProposal(ctx context.Context, pc *domain.PrincipalContext, docID uuid.UUID, baseVer int, proposedTitle, proposedMD, rationale string) (uuid.UUID, error) {
 	d, err := s.Get(ctx, pc, docID)
 	if err != nil {
-		return uuid.Nil, nil, err
+		return uuid.Nil, err
 	}
 	if _, err := s.authSvc.AuthorizeSpace(ctx, pc, d.SpaceID, "commenter"); err != nil {
-		return uuid.Nil, nil, err
+		return uuid.Nil, err
 	}
 	if baseVer <= 0 {
 		baseVer = d.HeadVersion
@@ -626,7 +599,6 @@ func (s *Service) CreateProposal(ctx context.Context, pc *domain.PrincipalContex
 	if strings.TrimSpace(proposedTitle) == "" {
 		proposedTitle = d.Title
 	}
-	_, warnings := s.catalog.ParseAndValidate(proposedMD)
 	diff := merge.MakeReversePatch(d.ContentMarkdown, proposedMD)
 	propID := domain.NewID()
 
@@ -640,7 +612,7 @@ func (s *Service) CreateProposal(ctx context.Context, pc *domain.PrincipalContex
 		}
 		return s.authSvc.WriteAuditTx(ctx, tx, pc, "document.propose", "document", &docID, "allow", "", map[string]any{"proposal_id": propID})
 	})
-	return propID, warnings, err
+	return propID, err
 }
 
 // WithdrawOrArchive transitions document lifecycle (archive | trash | withdraw | restore) and immediately bumps security_epoch.

@@ -27,7 +27,7 @@ func TestRoomSseScopeAudienceDelivery(t *testing.T) {
 	tenant := uuid.New()
 	member := uuid.New()
 	other := uuid.New()
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 
 	// Real hub delivery: bound room reaches the grantee only, unbound reaches everyone.
 	hub := events.NewSSEHub()
@@ -93,7 +93,7 @@ func TestRoomSseScopeAudienceDelivery(t *testing.T) {
 	<-unscopedCh
 
 	// No pool (offline tests) cannot consult bindings: legacy tenant-wide delivery.
-	srv2 := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv2 := NewServer(nil, nil, nil, nil, nil, nil)
 	hub2 := events.NewSSEHub()
 	srv2.SetSSE(hub2)
 	chA, unsubA := hub2.SubscribeScoped(tenant, member)
@@ -134,7 +134,7 @@ func TestRoomSseScopeNilGuards(t *testing.T) {
 	nilSrv.broadcastRoomEventTo(tenant, "war_room.message", nil, roomAudience{})
 
 	rec := &recordingBroadcaster{}
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	srv.broadcastRoomEvent(ctx, pc, "room", "war_room.message", nil)
 	srv.broadcastRoomEventTo(tenant, "war_room.message", nil, roomAudience{})
 	if len(rec.broadcasts)+len(rec.scoped) != 0 {

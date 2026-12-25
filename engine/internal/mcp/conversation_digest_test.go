@@ -101,7 +101,7 @@ func TestConversationDigestSQLConventions(t *testing.T) {
 }
 
 func TestConversationManageDigestValidationWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -139,7 +139,7 @@ func TestConversationManageDigestValidationWithoutDB(t *testing.T) {
 }
 
 func TestConversationDigestToolAdvertised(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer", "publisher", "admin"}}
 	resp := srv.Dispatch(WithToolset(context.Background(), "rooms"), pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/list"})
 	tools := resp.Result.(map[string]any)["tools"].([]ToolDef)

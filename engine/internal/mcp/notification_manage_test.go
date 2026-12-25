@@ -13,7 +13,7 @@ import (
 )
 
 func TestNotificationManageToolAdvertisedInRoomsToolset(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer", "publisher", "admin"}}
 
 	// Stays opt-in: not part of the 12 default core tools.
@@ -70,7 +70,7 @@ func TestNotificationManageToolAdvertisedInRoomsToolset(t *testing.T) {
 }
 
 func TestNotificationManageValidationWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),

@@ -14,18 +14,18 @@ func TestACLGuardDocs(t *testing.T) {
 	}
 	reg := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	for _, want := range []string{
-		"invite validates before DB access (§148): resource_type space|workspace|org_group",
+		"invite validates before DB access: resource_type space|workspace|org_group",
 		"role blank = viewer or one of owner|admin|editor|commenter|viewer|publisher|member, max_uses<=10000, ttl_hours<=8760 (400 otherwise)",
-		"grant validates before DB access (§148): subject_type user|agent|group|public|share_token",
+		"grant validates before DB access: subject_type user|agent|group|public|share_token",
 		"effect allow|deny (blank = allow), non-zero resource_id (400 otherwise)",
-		"403 cannot grant a role higher than your own",
+		"never grant above own role (403)",
 	} {
 		if !strings.Contains(reg, want) {
 			t.Errorf("tools_registry.go missing %q", want)
 		}
 	}
 	for _, want := range []string{
-		"Access writes (§148): `access_manage(action='grant')` and REST `POST /api/v1/spaces/{id}/acl` validate before DB access",
+		"Access writes: `access_manage(action='grant')` and REST `POST /api/v1/spaces/{id}/acl` validate before DB access",
 		"(403 cannot grant a role higher than your own)",
 		"`space_manage(action='invite')` and REST `POST /api/v1/invitations` validate before DB access",
 		"max_uses <= 10000, ttl_hours <= 8760 (400 otherwise)",

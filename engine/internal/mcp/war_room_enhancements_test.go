@@ -30,7 +30,7 @@ func TestNormalizeRoomStripsLeadingHash(t *testing.T) {
 }
 
 func TestRoomReadDefaultOmitsRelaysAndReturnsLifecycleFields(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
 
 	res, err := srv.handleRoomRead(context.Background(), pc, json.RawMessage(`{"room":"r1"}`))
@@ -50,7 +50,7 @@ func TestRoomReadDefaultOmitsRelaysAndReturnsLifecycleFields(t *testing.T) {
 }
 
 func TestRoomReadMessageIDsValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
 
 	if _, err := srv.handleRoomRead(context.Background(), pc, json.RawMessage(`{"room":"r1","message_ids":["not-a-uuid"]}`)); err == nil || !strings.Contains(err.Error(), "message_ids must contain valid uuids") {
@@ -74,7 +74,7 @@ func TestRoomReadMessageIDsValidation(t *testing.T) {
 }
 
 func TestRoomPostArtifactsResolvesIDAndCloseValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
 	validSHA := strings.Repeat("a", 64)
 	call := func(tool, args string) RPCResponse {
@@ -128,7 +128,7 @@ func TestRoomPostArtifactsResolvesIDAndCloseValidation(t *testing.T) {
 }
 
 func TestRoomWaitValidationAndGracefulTimeout(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	srv.waitPollInterval = 5 * time.Millisecond
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
 
@@ -163,7 +163,7 @@ func TestRoomWaitValidationAndGracefulTimeout(t *testing.T) {
 }
 
 func TestRoomCloseValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
 
 	if _, err := srv.handleRoomClose(context.Background(), pc, json.RawMessage(`{"room":"r1","status":"paused"}`)); err == nil || !strings.Contains(err.Error(), "status must be active, closed, or archived") {
@@ -210,7 +210,7 @@ func TestRoomReadMessageItemIncludesStructuredFields(t *testing.T) {
 }
 
 func TestRoomWaitInMemoryDoorbellNotify(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	ch, unsub := srv.subscribeRoomWait("Trustmore")
 	srv.notifyRoomWaiters("trustmore")
 	select {

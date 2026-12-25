@@ -17,11 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/axiqra/engine/internal/agent"
-	"github.com/axiqra/engine/internal/artifacts"
 	"github.com/axiqra/engine/internal/auth"
-	"github.com/axiqra/engine/internal/collab"
-	"github.com/axiqra/engine/internal/commerce"
-	"github.com/axiqra/engine/internal/components"
 	"github.com/axiqra/engine/internal/db"
 	"github.com/axiqra/engine/internal/doc"
 	"github.com/axiqra/engine/internal/domain"
@@ -29,17 +25,15 @@ import (
 	"github.com/axiqra/engine/internal/ingest"
 	"github.com/axiqra/engine/internal/mcp"
 	"github.com/axiqra/engine/internal/memory"
-	"github.com/axiqra/engine/internal/network"
-	"github.com/axiqra/engine/internal/pub"
 	"github.com/axiqra/engine/internal/rag"
-	"github.com/axiqra/engine/internal/registry"
 	"github.com/axiqra/engine/internal/security"
 	"github.com/axiqra/engine/internal/space"
 	"github.com/axiqra/engine/internal/storage"
 )
 
-// Services bundles all M1, M2, and M3 backend services for the HTTP router.
+// Services bundles the shared thin foundation plus the KB and Orchestration kernels.
 type Services struct {
+	Mode               string // "all" (default) | "kb" | "orch"
 	AppPool            *db.Pool
 	AdminPool          *db.Pool
 	Auth               *auth.Service
@@ -49,28 +43,18 @@ type Services struct {
 	RAG                *rag.Service
 	Chat               *rag.ChatService
 	Memory             *memory.Service
-	Pub                *pub.Service
-	Stats              *pub.StatsCollector
 	Blob               *storage.Service
 	Tasks              *agent.TaskRuntime
 	MCP                *mcp.Server
 	SSE                *events.SSEHub
-	WSHub              *collab.WSHub
 	Webhooks           *events.WebhookService
 	WebPush            *events.WebPushService
-	Collab             *collab.Service
 	Ingest             *ingest.Service
-	Artifacts          *artifacts.Service
-	Network            *network.Service
-	Registry           *registry.Service
-	Commerce           *commerce.Service
-	Catalog            *components.Catalog
 	PublicBaseURL      string
 	CORSAllowedOrigins []string
 	PublicRPM          int
 	MCPRPM             int
-	// Features is the enabled feature-flag snapshot. Nil keeps every feature on
-	// for backward compatibility (tests and legacy callers).
+	// Features is the enabled feature-flag snapshot. Nil keeps every feature on.
 	Features map[string]bool
 }
 
@@ -97,11 +81,11 @@ func NewRouter(svc Services) *Router {
 	if svc.PublicBaseURL == "" {
 		svc.PublicBaseURL = "http://127.0.0.1:8080"
 	}
+	if svc.Mode == "" {
+		svc.Mode = "all"
+	}
 	if len(svc.CORSAllowedOrigins) == 0 {
 		svc.CORSAllowedOrigins = []string{"http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:5173"}
-	}
-	if svc.WSHub == nil {
-		svc.WSHub = collab.NewWSHub()
 	}
 	r := &Router{
 		svc:             svc,
@@ -336,47 +320,46 @@ func (r *Router) registerRoutes() {
 	})
 
 	// ============================================================
-	// MCP 2026-07-28 Stateless Streamable HTTP endpoint
+	// MCP 2026-07-28 Stateless Streamable HTTP endpoints (Dual-Kernel)
+	//   /mcp/kb   -> Knowledge Base kernel tools
+	//   /mcp/orch -> Multi-Agent Orchestration kernel tools
+	//   /mcp      -> Unified endpoint (scoped to svc.Mode)
 	// ============================================================
-	r.mux.HandleFunc("/mcp/public", func(w http.ResponseWriter, req *http.Request) {
-		r.metrics.MCPRequestsTotal.Add(1)
-		if !r.pubLimiter.Allow(req.RemoteAddr) {
-			w.Header().Set("Retry-After", "60")
-			domain.WriteError(w, "", domain.NewError(http.StatusTooManyRequests, domain.ErrRateLimited, "rate limit exceeded", nil))
-			return
-		}
-		r.svc.MCP.HandlePublicHTTP(w, req, "axiqra")
-	})
-
-	r.mux.HandleFunc("/mcp", func(w http.ResponseWriter, req *http.Request) {
-		r.metrics.MCPRequestsTotal.Add(1)
-		unauthorized := func(desc string, invalidToken bool) {
-			challenge := fmt.Sprintf(`Bearer resource_metadata="%s"`, r.svc.OAuth.ProtectedResourceMetadataURL())
-			if invalidToken {
-				challenge = fmt.Sprintf(`Bearer error="invalid_token", resource_metadata="%s"`, r.svc.OAuth.ProtectedResourceMetadataURL())
+	mountMCP := func(path, kernel string) {
+		r.mux.HandleFunc(path, func(w http.ResponseWriter, req *http.Request) {
+			r.metrics.MCPRequestsTotal.Add(1)
+			unauthorized := func(desc string, invalidToken bool) {
+				challenge := fmt.Sprintf(`Bearer resource_metadata="%s"`, r.svc.OAuth.ProtectedResourceMetadataURL())
+				if invalidToken {
+					challenge = fmt.Sprintf(`Bearer error="invalid_token", resource_metadata="%s"`, r.svc.OAuth.ProtectedResourceMetadataURL())
+				}
+				w.Header().Set("WWW-Authenticate", challenge)
+				writeOAuthError(w, &auth.OAuthError{Status: http.StatusUnauthorized, Code: "invalid_token", Description: desc})
 			}
-			w.Header().Set("WWW-Authenticate", challenge)
-			writeOAuthError(w, &auth.OAuthError{Status: http.StatusUnauthorized, Code: "invalid_token", Description: desc})
-		}
-		pc, err := r.authenticate(req)
-		if err != nil {
-			unauthorized("missing or invalid Bearer token", false)
-			return
-		}
-		if pc.AuthMethod == "oauth" && pc.Audience != r.svc.OAuth.Resource() {
-			unauthorized("access token audience does not match this MCP resource", true)
-			return
-		}
-		if !r.mcpLimiter.Allow(pc.TenantID.String() + ":" + pc.ActorID.String()) {
-			w.Header().Set("Retry-After", "60")
-			domain.WriteError(w, pc.RequestID, domain.NewError(http.StatusTooManyRequests, domain.ErrRateLimited, "rate limit exceeded", nil))
-			return
-		}
-		if r.svc.Commerce != nil {
-			_ = r.svc.Commerce.RecordUsage(req.Context(), pc.TenantID, &pc.ActorID, "mcp_calls", "mcp.request", 1, "call", nil)
-		}
-		r.svc.MCP.HandleHTTP(w, req, pc)
-	})
+			pc, err := r.authenticate(req)
+			if err != nil {
+				unauthorized("missing or invalid Bearer token", false)
+				return
+			}
+			if pc.AuthMethod == "oauth" && pc.Audience != r.svc.OAuth.Resource() {
+				unauthorized("access token audience does not match this MCP resource", true)
+				return
+			}
+			if !r.mcpLimiter.Allow(pc.TenantID.String() + ":" + pc.ActorID.String()) {
+				w.Header().Set("Retry-After", "60")
+				domain.WriteError(w, pc.RequestID, domain.NewError(http.StatusTooManyRequests, domain.ErrRateLimited, "rate limit exceeded", nil))
+				return
+			}
+			r.svc.MCP.HandleHTTPKernel(w, req, pc, kernel)
+		})
+	}
+	mountMCP("/mcp", r.svc.Mode)
+	if r.svc.Mode == "all" || r.svc.Mode == "kb" {
+		mountMCP("/mcp/kb", "kb")
+	}
+	if r.svc.Mode == "all" || r.svc.Mode == "orch" {
+		mountMCP("/mcp/orch", "orch")
+	}
 
 	// ============================================================
 	// Core Authenticated REST API (/api/v1/*)
@@ -831,43 +814,12 @@ func (r *Router) registerRoutes() {
 				authOpenErr = err
 			}
 		}
-		if r.svc.Pub != nil {
-			if !r.pubLimiter.Allow(req.RemoteAddr) {
-				w.WriteHeader(http.StatusTooManyRequests)
-				return
-			}
-			if tenantID, ok := r.svc.Pub.ResolvePublicBlobTenant(req.Context(), id); ok {
-				rec, rc, openErr := r.svc.Blob.OpenBlob(req.Context(), tenantID, id)
-				if openErr != nil {
-					domain.WriteError(w, "", openErr)
-					return
-				}
-				defer rc.Close()
-				if _, safe := storage.AllowedMIMEType(rec.MIMEType, rec.OriginalFilename); safe {
-					r.writeBlobResponse(w, rec, rc, authErr != nil)
-					return
-				}
-			}
-		}
 		if authErr == nil && authOpenErr != nil {
 			domain.WriteError(w, pc.RequestID, authOpenErr)
 			return
 		}
 		domain.WriteError(w, "", authErr)
 	})
-	r.mux.HandleFunc("POST /api/v1/publications/publish", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-		var in pub.PublishInput
-		if err := decodeRequiredJSONBody(req.Body, publicationPublishBodyMaxBytes, &in); err != nil {
-			domain.WriteError(w, pc.RequestID, err)
-			return
-		}
-		p, err := r.svc.Pub.Publish(req.Context(), pc, in)
-		if err != nil {
-			domain.WriteError(w, pc.RequestID, err)
-			return
-		}
-		domain.WriteJSON(w, http.StatusCreated, p)
-	}))
 	r.mux.HandleFunc("POST /api/v1/export", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
 		var buf bytes.Buffer
 		zw := zip.NewWriter(&buf)
@@ -897,123 +849,6 @@ func (r *Router) registerRoutes() {
 		w.Header().Set("Content-Disposition", `attachment; filename="axiqra-portable-export.zip"`)
 		_, _ = w.Write(buf.Bytes())
 	}))
-
-	// ============================================================
-	// Public Read-Only SaaS Publication Endpoints (/public/v1/*)
-	// ============================================================
-	r.mux.HandleFunc("GET /public/v1/blobs/{id}", func(w http.ResponseWriter, req *http.Request) {
-		if !r.pubLimiter.Allow(req.RemoteAddr) {
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		id, err := uuid.Parse(req.PathValue("id"))
-		if err != nil {
-			domain.WriteError(w, "", domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid blob id", nil))
-			return
-		}
-		if r.svc.Pub == nil {
-			domain.WriteError(w, "", domain.NewError(http.StatusNotFound, domain.ErrNotFound, "blob not found", nil))
-			return
-		}
-		tenantID, ok := r.svc.Pub.ResolvePublicBlobTenant(req.Context(), id)
-		if !ok {
-			domain.WriteError(w, "", domain.NewError(http.StatusNotFound, domain.ErrNotFound, "public blob not found", nil))
-			return
-		}
-		rec, rc, openErr := r.svc.Blob.OpenBlob(req.Context(), tenantID, id)
-		if openErr != nil {
-			domain.WriteError(w, "", openErr)
-			return
-		}
-		defer rc.Close()
-		if _, safe := storage.AllowedMIMEType(rec.MIMEType, rec.OriginalFilename); !safe {
-			domain.WriteError(w, "", domain.NewError(http.StatusNotFound, domain.ErrNotFound, "public blob not found", nil))
-			return
-		}
-		r.writeBlobResponse(w, rec, rc, true)
-	})
-	r.mux.HandleFunc("GET /public/v1/sites/{handle}/posts", func(w http.ResponseWriter, req *http.Request) {
-		if !r.pubLimiter.Allow(req.RemoteAddr) {
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		site, posts, err := r.svc.Pub.ListPublicPosts(req.Context(), req.PathValue("handle"), 20)
-		if err != nil {
-			domain.WriteError(w, "", err)
-			return
-		}
-		if req.URL.Query().Get("summary_only") == "1" {
-			posts = pub.StripMarkdownForList(posts)
-		}
-		domain.WriteJSON(w, http.StatusOK, map[string]any{"site": site, "posts": posts})
-	})
-	r.mux.HandleFunc("GET /public/v1/sites/{handle}/posts/{slug}", func(w http.ResponseWriter, req *http.Request) {
-		if !r.pubLimiter.Allow(req.RemoteAddr) {
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		handle := req.PathValue("handle")
-		slug := req.PathValue("slug")
-		site, post, err := r.svc.Pub.GetPublicPost(req.Context(), handle, slug)
-		if err != nil {
-			if targetSlug, code, ok := r.svc.Pub.ResolveRedirect(req.Context(), handle, slug); ok {
-				http.Redirect(w, req, "/public/v1/sites/"+handle+"/posts/"+targetSlug, code)
-				return
-			}
-			domain.WriteError(w, "", err)
-			return
-		}
-		if r.svc.Stats != nil {
-			r.svc.Stats.RecordView(site.TenantID, site.ID, post.LogicalPublicationID, req.RemoteAddr, req.UserAgent(), req.Referer())
-		}
-		domain.WriteJSON(w, http.StatusOK, map[string]any{"site": site, "post": post})
-	})
-	r.mux.HandleFunc("GET /public/v1/sites/{handle}/rss.xml", func(w http.ResponseWriter, req *http.Request) {
-		site, posts, err := r.svc.Pub.ListPublicPosts(req.Context(), req.PathValue("handle"), 30)
-		if err != nil {
-			domain.WriteError(w, "", err)
-			return
-		}
-		xmlBytes, err := r.svc.Pub.RenderRSS(site, posts)
-		if err != nil {
-			domain.WriteError(w, "", err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/rss+xml; charset=utf-8")
-		_, _ = w.Write(xmlBytes)
-	})
-	r.mux.HandleFunc("GET /public/v1/sites/{handle}/feed.json", func(w http.ResponseWriter, req *http.Request) {
-		site, posts, err := r.svc.Pub.ListPublicPosts(req.Context(), req.PathValue("handle"), 30)
-		if err != nil {
-			domain.WriteError(w, "", err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/feed+json; charset=utf-8")
-		domain.WriteJSON(w, http.StatusOK, r.svc.Pub.RenderJSONFeed(site, posts))
-	})
-	r.mux.HandleFunc("GET /public/v1/sites/{handle}/sitemap.xml", func(w http.ResponseWriter, req *http.Request) {
-		site, posts, err := r.svc.Pub.ListPublicPosts(req.Context(), req.PathValue("handle"), 100)
-		if err != nil {
-			domain.WriteError(w, "", err)
-			return
-		}
-		xmlBytes, err := r.svc.Pub.RenderSitemapXML(site, posts)
-		if err != nil {
-			domain.WriteError(w, "", err)
-			return
-		}
-		w.Header().Set("Content-Type", "application/xml; charset=utf-8")
-		_, _ = w.Write(xmlBytes)
-	})
-	r.mux.HandleFunc("GET /public/v1/sites/{handle}/llms.txt", func(w http.ResponseWriter, req *http.Request) {
-		site, posts, err := r.svc.Pub.ListPublicPosts(req.Context(), req.PathValue("handle"), 50)
-		if err != nil {
-			domain.WriteError(w, "", err)
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte(r.svc.Pub.RenderLLMsTxt(site, posts)))
-	})
 }
 
 // authorizeBlobRead allows access to a blob's uploader, tenant admins, or members who can view a referencing document.

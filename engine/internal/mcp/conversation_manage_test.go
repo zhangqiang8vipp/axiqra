@@ -13,7 +13,7 @@ import (
 )
 
 func TestConversationManageToolAdvertisedInRoomsToolset(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer", "publisher", "admin"}}
 
 	// Stays opt-in: not part of the 11 default core tools.
@@ -72,7 +72,7 @@ func TestConversationManageToolAdvertisedInRoomsToolset(t *testing.T) {
 }
 
 func TestConversationManageValidationWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -449,7 +449,7 @@ func TestConversationAuditGate(t *testing.T) {
 }
 
 func TestConversationManageRetractRespectsFeatureFlag(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	srv.SetFeatures(map[string]bool{"conv_delete": false})
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
 	resp := srv.Dispatch(context.Background(), pc, RPCRequest{
@@ -508,7 +508,7 @@ func TestValidateConversationPreferencesInput(t *testing.T) {
 }
 
 func TestConversationManageDissolveRespectsFeatureFlag(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	srv.SetFeatures(map[string]bool{"conv_delete": false})
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
 	resp := srv.Dispatch(context.Background(), pc, RPCRequest{
@@ -521,7 +521,7 @@ func TestConversationManageDissolveRespectsFeatureFlag(t *testing.T) {
 }
 
 func TestConversationManageRenameRespectsFeatureFlag(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	srv.SetFeatures(map[string]bool{"conv_rename": false})
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
 	resp := srv.Dispatch(context.Background(), pc, RPCRequest{

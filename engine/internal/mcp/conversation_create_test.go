@@ -20,7 +20,7 @@ func createCall(t *testing.T, srv *Server, pc *domain.PrincipalContext, args str
 }
 
 func TestConversationManageCreatePreDBValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}, Scopes: map[string]bool{"knowledge:read": true}}
 
 	bad := []struct {

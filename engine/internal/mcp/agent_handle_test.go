@@ -40,7 +40,7 @@ func TestParseMCPAgentHandle(t *testing.T) {
 // (for_agent membership scope, from_agent sender filter) with the same rules as REST: optional
 // leading '@', <=64 bytes, no whitespace; anything else is 400 before any DB access.
 func TestConversationAgentHandleValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),

@@ -27,7 +27,7 @@ func TestValidateConversationMarkUnreadMessageID(t *testing.T) {
 }
 
 func TestConversationManageMarkUnreadValidationWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}, Scopes: map[string]bool{"knowledge:read": true}}
 	call := func(args string) RPCResponse {
 		return srv.Dispatch(context.Background(), pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/call", Params: []byte(`{"name":"conversation_manage","arguments":` + args + `}`)})

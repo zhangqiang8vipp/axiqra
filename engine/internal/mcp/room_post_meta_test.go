@@ -22,7 +22,7 @@ func TestRoomPostMetadataValidation(t *testing.T) {
 		gitCommitMsg = "git_commit must be at most 128 bytes without whitespace or control characters"
 	)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 
 	bad := []struct {
 		name string

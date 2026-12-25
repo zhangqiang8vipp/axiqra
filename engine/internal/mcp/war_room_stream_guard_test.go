@@ -28,7 +28,7 @@ import (
 
 func TestWarRoomStreamNilPrincipalAndInputGuards(t *testing.T) {
 	ctx := context.Background()
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	writer := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -153,7 +153,7 @@ func TestWarRoomStreamNilPrincipalAndInputGuards(t *testing.T) {
 
 func TestWarRoomStreamCapsPerTenantEntries(t *testing.T) {
 	ctx := context.Background()
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),

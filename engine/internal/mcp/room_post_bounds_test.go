@@ -26,7 +26,7 @@ func TestRoomPostBoundsConstants(t *testing.T) {
 
 func TestRoomPostRejectsOversizedBodyAndMetadataBeforeDB(t *testing.T) {
 	const metaMsg = "metadata is too large (max 65536 bytes)"
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
 
 	bigBody, _ := json.Marshal(map[string]any{"room": "r1", "body": strings.Repeat("a", roomPostBodyMaxBytes+1)})

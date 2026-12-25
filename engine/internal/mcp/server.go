@@ -16,15 +16,12 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/axiqra/engine/internal/agent"
 	"github.com/axiqra/engine/internal/auth"
-	"github.com/axiqra/engine/internal/collab"
-	"github.com/axiqra/engine/internal/components"
 	"github.com/axiqra/engine/internal/db"
 	"github.com/axiqra/engine/internal/doc"
 	"github.com/axiqra/engine/internal/domain"
 	"github.com/axiqra/engine/internal/guomi"
 	"github.com/axiqra/engine/internal/ingest"
 	"github.com/axiqra/engine/internal/memory"
-	"github.com/axiqra/engine/internal/pub"
 	"github.com/axiqra/engine/internal/rag"
 	"github.com/axiqra/engine/internal/space"
 )
@@ -33,7 +30,10 @@ const ProtocolVersion = "2026-07-28"
 
 type mcpCtxKey string
 
-const mcpToolSetKey mcpCtxKey = "mcp_tool_set"
+const (
+	mcpToolSetKey mcpCtxKey = "mcp_tool_set"
+	mcpKernelKey  mcpCtxKey = "mcp_kernel"
+)
 
 // rawTextResponse lets a tool return pre-formatted compact Markdown directly without JSON-string escaping.
 type rawTextResponse string
@@ -54,6 +54,19 @@ var mcpWarRoomToolSet = map[string]bool{
 // Empty filter defaults to the 11-tool core set. Filter accepts comma-separated
 // toolsets (core,knowledge,...), "all"/"*", or the legacy "war-room" preset.
 // Profiles/PAT scopes remain the actual authorization boundary.
+func toolAllowedByKernel(t ToolDef, kernel string) bool {
+	switch strings.ToLower(strings.TrimSpace(kernel)) {
+	case "", "all":
+		return true
+	case "kb":
+		return t.Kernel == "kb" || t.Kernel == "shared"
+	case "orch":
+		return t.Kernel == "orch" || t.Kernel == "shared"
+	default:
+		return true
+	}
+}
+
 func toolAllowedByToolset(t ToolDef, filter string) bool {
 	filter = strings.ToLower(strings.TrimSpace(filter))
 	if filter == "" {
@@ -74,7 +87,7 @@ func toolAllowedByToolset(t ToolDef, filter string) bool {
 			if mcpWarRoomToolSet[t.Name] {
 				return true
 			}
-		case "knowledge", "memory", "docs", "rooms", "publish", "admin":
+		case "knowledge", "memory", "docs", "rooms", "templates", "admin":
 			recognized = true
 			if t.Toolset == part {
 				return true
@@ -129,6 +142,7 @@ type ToolDef struct {
 	Title       string         `json:"title,omitempty"`
 	Profile     string         `json:"-"`
 	Toolset     string         `json:"-"`
+	Kernel      string         `json:"-"` // "kb" | "orch" | "shared"
 	Description string         `json:"description"`
 	InputSchema map[string]any `json:"inputSchema"`
 	Annotations map[string]any `json:"annotations,omitempty"`
@@ -145,18 +159,15 @@ type EventBroadcaster interface {
 	BroadcastScoped(tenantID uuid.UUID, eventType string, payload any, recipients map[uuid.UUID]struct{})
 }
 
-// Server implements MCP 2026-07-28 stateless Streamable HTTP + stdio over 12 core tools (46 authenticated tools total with optional toolsets) and XCDP resources.
+// Server implements MCP 2026-07-28 stateless Streamable HTTP + stdio for the dual-kernel engine (KB + Orch).
 type Server struct {
 	authSvc       *auth.Service
 	spaceSvc      *space.Service
 	docSvc        *doc.Service
 	ragSvc        *rag.Service
 	memSvc        *memory.Service
-	pubSvc        *pub.Service
 	tasks         *agent.TaskRuntime
-	catalog       *components.Catalog
 	ingestSvc     *ingest.Service
-	collabSvc     *collab.Service
 	sse           EventBroadcaster
 	streamMu      sync.RWMutex
 	liveStreams   map[uuid.UUID]map[string]LiveAgentStream
@@ -196,10 +207,6 @@ func (s *Server) SetIngest(svc *ingest.Service) {
 	s.ingestSvc = svc
 }
 
-func (s *Server) SetCollab(svc *collab.Service) {
-	s.collabSvc = svc
-}
-
 func (s *Server) SetPublicBaseURL(baseURL string) {
 	s.publicBaseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 }
@@ -210,19 +217,40 @@ func (s *Server) SetLLM(baseURL, apiKey, model string) {
 	s.llmModel = strings.TrimSpace(model)
 }
 
-func NewServer(authSvc *auth.Service, spaceSvc *space.Service, docSvc *doc.Service, ragSvc *rag.Service, memSvc *memory.Service, pubSvc *pub.Service, tasks *agent.TaskRuntime, catalog *components.Catalog) *Server {
+func NewServer(authSvc *auth.Service, spaceSvc *space.Service, docSvc *doc.Service, ragSvc *rag.Service, memSvc *memory.Service, tasks *agent.TaskRuntime) *Server {
 	s := &Server{
 		authSvc:  authSvc,
 		spaceSvc: spaceSvc,
 		docSvc:   docSvc,
 		ragSvc:   ragSvc,
 		memSvc:   memSvc,
-		pubSvc:   pubSvc,
 		tasks:    tasks,
-		catalog:  catalog,
 	}
 	s.tools = append(registerCoreTools(), finalizeToolDefs(append(workflowTemplateTools(), conversationSearchTool(), conversationManageTool(), notificationManageTool()))...)
+	for i := range s.tools {
+		if s.tools[i].Kernel == "" {
+			s.tools[i].Kernel = inferToolKernel(s.tools[i].Toolset)
+		}
+	}
 	return s
+}
+
+func inferToolKernel(toolset string) string {
+	switch toolset {
+	case "knowledge", "memory", "docs":
+		return "kb"
+	case "rooms", "templates":
+		return "orch"
+	case "admin":
+		return "shared"
+	default:
+		return "shared"
+	}
+}
+
+// WithKernel restricts MCP tools/list to one kernel ("kb", "orch", or "all").
+func WithKernel(ctx context.Context, kernel string) context.Context {
+	return context.WithValue(ctx, mcpKernelKey, strings.ToLower(strings.TrimSpace(kernel)))
 }
 
 // WithToolset sets the active MCP toolset filter on ctx (e.g. "core", "core,knowledge", "war-room", "all").
@@ -264,6 +292,11 @@ func (s *Server) recordMCPActivityAsync(pc *domain.PrincipalContext, method, too
 
 // HandleHTTP serves stateless MCP Streamable HTTP POST /mcp (and DELETE session close) requests.
 func (s *Server) HandleHTTP(w http.ResponseWriter, r *http.Request, pc *domain.PrincipalContext) {
+	s.HandleHTTPKernel(w, r, pc, "all")
+}
+
+// HandleHTTPKernel serves stateless MCP Streamable HTTP scoped to a kernel ("kb", "orch", or "all").
+func (s *Server) HandleHTTPKernel(w http.ResponseWriter, r *http.Request, pc *domain.PrincipalContext, kernel string) {
 	if r.Method == http.MethodDelete {
 		w.WriteHeader(http.StatusOK)
 		return
@@ -287,7 +320,7 @@ func (s *Server) HandleHTTP(w http.ResponseWriter, r *http.Request, pc *domain.P
 	if respPV == "" {
 		respPV = "2025-03-26"
 	}
-	reqCtx := r.Context()
+	reqCtx := WithKernel(r.Context(), kernel)
 	// Toolset/profile filters only control tools/list visibility (progressive disclosure);
 	// PAT tool_profiles remain the authorization boundary.
 	if ts := strings.TrimSpace(r.URL.Query().Get("toolset")); ts != "" {
@@ -298,6 +331,9 @@ func (s *Server) HandleHTTP(w http.ResponseWriter, r *http.Request, pc *domain.P
 		reqCtx = WithToolset(reqCtx, prof)
 	} else if prof := strings.TrimSpace(r.Header.Get("X-Axiqra-MCP-Profile")); prof != "" {
 		reqCtx = WithToolset(reqCtx, prof)
+	} else if kernel == "kb" || kernel == "orch" {
+		// Dedicated kernel endpoints expose that kernel's full focused surface by default.
+		reqCtx = WithToolset(reqCtx, "all")
 	}
 	if e2eeHdr := strings.TrimSpace(r.Header.Get(HeaderE2EEPrivateKey)); e2eeHdr != "" {
 		reqCtx = WithE2EEPrivateKey(reqCtx, e2eeHdr)
@@ -401,7 +437,7 @@ func axiqraServerIcons() []map[string]any {
 	}}
 }
 
-const serverInstructions = "AXIQRA Knowledge OS & War Room. Default toolset is core (10 tools); request more with /mcp?toolset=core,knowledge,memory,docs,rooms,publish,admin (or ?toolset=all), or read resource axiqra://tools/catalog then axiqra://tools/schema/<name> on demand. " +
+const serverInstructions = "AXIQRA Dual-Kernel Engine (Knowledge Base + Multi-Agent Orchestration). Dedicated endpoints: /mcp/kb (KB tools) and /mcp/orch (Orch tools). On unified /mcp, default toolset is core (12 tools); request more with /mcp?toolset=core,knowledge,memory,docs,rooms,templates,admin (or ?toolset=all), or read resource axiqra://tools/catalog then axiqra://tools/schema/<name> on demand. " +
 	"READ ORDER (important): 先检索，未命中再读大纲/全文。AXIQRA 是全空间通用知识库，适用于所有空间和领域（研发、运维、安全、医疗卫健、政务、项目、学习、生活等），中英文和自然语言关键词均可。ONLY for questions about content stored in AXIQRA; do NOT call knowledge_search for local files, code edits, shell commands, live web, or chit-chat. For a question about stored knowledge, call knowledge_search FIRST — do not start with document_list or document_get(outline). Default detail='auto' returns top1 full chunk with chapter path (ast_path), line range (lines), chunk_id/document_id; snippet_complete=true is citable directly, do not re-read. " +
 	"Only if knowledge_search misses or the question is broad: document_list -> document_get(mode='section'|'hit'); use document_get(mode='outline') only as a last resort for open-ended browsing, never pull outlines of several large docs before searching. " +
 	"Other tools: space_list finds space_id/descriptions; document_patch edits; document_create(source_url=...) ingests web pages. War Room: room_read first; room_post kickoff and each agent result; never batch silently. Agent bootstrap: call agent_bootstrap_get (or resource axiqra://bootstrap/current?room=&agent=) to fetch the effective MCP/rules/skills bundle across personal > project > org > AXIQRA global; cloud skills are readable as axiqra://skill/<key>/SKILL.md?room=&agent=. Skill: resource axiqra://skill/axiqra-knowledge/SKILL.md (thin routing rules; auto-installable by clients that support MCP skill resources). Playbook: resource axiqra://guide/product-manual."
@@ -451,12 +487,13 @@ func (s *Server) Dispatch(ctx context.Context, pc *domain.PrincipalContext, req 
 		return s.getPrompt(req.ID, p.Name, p.Arguments)
 	case "tools/list":
 		toolsetFilter, _ := ctx.Value(mcpToolSetKey).(string)
+		kernelFilter, _ := ctx.Value(mcpKernelKey).(string)
 		allowed := make([]ToolDef, 0, len(s.tools))
 		for _, t := range s.tools {
 			if t.Name == "conversation_task" && !s.featureEnabled(ctx, pc, "conv_tasks") {
 				continue
 			}
-			if toolAllowedForPC(pc, t) && toolAllowedByToolset(t, toolsetFilter) {
+			if toolAllowedForPC(pc, t) && toolAllowedByKernel(t, kernelFilter) && toolAllowedByToolset(t, toolsetFilter) {
 				allowed = append(allowed, t)
 			}
 		}
@@ -474,10 +511,6 @@ func (s *Server) Dispatch(ctx context.Context, pc *domain.PrincipalContext, req 
 					{"uri": "axiqra://tools/catalog", "name": "Available MCP Tools Catalog (Lightweight; Read Before Loading Optional Toolsets)", "mimeType": "application/json"},
 					{"uri": "axiqra://spaces/tree", "name": "Readable Knowledge Spaces Tree", "mimeType": "application/json"},
 					{"uri": "axiqra://memories/confirmed", "name": "Scoped Long-Term Memories", "mimeType": "application/json"},
-					{"uri": "axiqra://capabilities/content-protocol/v1", "name": "XCDP v1 Protocol", "mimeType": "application/json"},
-					{"uri": "axiqra://capabilities/catalogs/core/v1", "name": "Core Component Catalog v1 (27 components)", "mimeType": "application/json"},
-					{"uri": "axiqra://capabilities/artifacts/policy/v1", "name": "L3 Sandboxed Artifact Policy", "mimeType": "application/json"},
-					{"uri": "axiqra://capabilities/components", "name": "Core Components (compat alias)", "mimeType": "application/json"},
 				},
 				"resourceTemplates": []map[string]any{
 					{"uriTemplate": "axiqra://tools/schema/{name}", "name": "On-Demand MCP Tool Schema", "mimeType": "application/json"},
@@ -527,24 +560,7 @@ func (s *Server) Dispatch(ctx context.Context, pc *domain.PrincipalContext, req 
 }
 
 func (s *Server) readResource(id json.RawMessage, uri string) RPCResponse {
-	var payload []byte
-	switch uri {
-	case "axiqra://capabilities/content-protocol/v1":
-		payload = s.catalog.ContentProtocolSpecJSON()
-	case "axiqra://capabilities/catalogs/core/v1", "axiqra://capabilities/components":
-		payload = s.catalog.CoreCatalogJSON()
-	case "axiqra://capabilities/artifacts/policy/v1":
-		payload = s.catalog.ArtifactPolicyJSON()
-	default:
-		return RPCResponse{JSONRPC: "2.0", ID: id, Error: &RPCError{Code: -32002, Message: "resource not found: " + uri}}
-	}
-	return RPCResponse{
-		JSONRPC: "2.0",
-		ID:      id,
-		Result: map[string]any{
-			"contents": []map[string]any{{"uri": uri, "mimeType": "application/json", "text": string(payload)}},
-		},
-	}
+	return RPCResponse{JSONRPC: "2.0", ID: id, Error: &RPCError{Code: -32002, Message: "resource not found: " + uri}}
 }
 
 // knowledgeHealthListArgs builds the forwarded arguments for the internal proposal_list /
@@ -562,8 +578,7 @@ func (s *Server) callTool(ctx context.Context, pc *domain.PrincipalContext, name
 		"document_get": "document.get", "document_history": "document.history", "relation_list": "relation.list",
 		"memory_recall": "memory.recall", "document_create": "document.create", "document_patch": "document.patch", "document_update": "document.update",
 		"document_propose": "document.propose", "document_archive": "document.archive", "relation_create": "relation.create",
-		"memory_remember": "memory.remember", "publication_preview": "publication.preview",
-		"publication_publish": "publication.publish", "publication_retract": "publication.retract",
+		"memory_remember": "memory.remember",
 		"access_grant": "access.grant", "access_revoke": "access.revoke", "audit_query": "audit.query",
 	}
 	if mapped, ok := v2Alias[name]; ok {
@@ -1141,8 +1156,8 @@ func (s *Server) callTool(ctx context.Context, pc *domain.PrincipalContext, name
 		if s.docSvc == nil {
 			return nil, domain.NewError(http.StatusServiceUnavailable, domain.ErrInternal, "document service unavailable", nil)
 		}
-		pid, warnings, err := s.docSvc.CreateProposal(ctx, pc, in.DocumentID, in.BaseVersion, in.ProposedTitle, in.ProposedMarkdown, in.Rationale)
-		return map[string]any{"proposal_id": pid, "status": "open", "component_warnings": warnings}, err
+		pid, err := s.docSvc.CreateProposal(ctx, pc, in.DocumentID, in.BaseVersion, in.ProposedTitle, in.ProposedMarkdown, in.Rationale)
+		return map[string]any{"proposal_id": pid, "status": "open"}, err
 
 	case "document.archive":
 		if !pc.HasProfile("writer") {
@@ -1188,137 +1203,6 @@ func (s *Server) callTool(ctx context.Context, pc *domain.PrincipalContext, name
 			return nil, domain.NewError(http.StatusServiceUnavailable, domain.ErrInternal, "memory service unavailable", nil)
 		}
 		return s.memSvc.Remember(ctx, pc, in)
-
-	case "publication.preview":
-		if !pc.HasProfile("publisher") {
-			return nil, domain.NewError(http.StatusForbidden, domain.ErrScopeInsufficient, "publisher profile required", nil)
-		}
-		var in pub.PublishInput
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return nil, domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid arguments", nil)
-		}
-		normalized, verr := pub.NormalizePublishInput(in)
-		if verr != nil {
-			return nil, verr
-		}
-		in = normalized
-		if s.pubSvc == nil {
-			return nil, domain.NewError(http.StatusServiceUnavailable, domain.ErrInternal, "publication service unavailable", nil)
-		}
-		prev, err := s.pubSvc.Preview(ctx, pc, in)
-		if err != nil {
-			return nil, err
-		}
-		if s.docSvc != nil {
-			if d, derr := s.docSvc.Get(ctx, pc, in.DocumentID); derr == nil {
-				_, findings := SanitizeMarkdown(d.ContentMarkdown)
-				return map[string]any{
-					"preview": prev,
-					"security_scan": map[string]any{
-						"safe":           len(findings) == 0,
-						"findings_count": len(findings),
-						"findings":       findings,
-						"hint":           "Pass auto_redact=true to publication_publish to automatically sanitize detected secrets/private IPs.",
-					},
-				}, nil
-			}
-		}
-		return prev, nil
-
-	case "publication.publish":
-		if !pc.HasProfile("publisher") {
-			return nil, domain.NewError(http.StatusForbidden, domain.ErrScopeInsufficient, "publisher profile required", nil)
-		}
-		var in struct {
-			pub.PublishInput
-			AutoRedact     bool   `json:"auto_redact"`
-			IdempotencyKey string `json:"idempotency_key"`
-		}
-		if err := json.Unmarshal(raw, &in); err != nil {
-			return nil, err
-		}
-		normalized, verr := pub.NormalizePublishInput(in.PublishInput)
-		if verr != nil {
-			return nil, verr
-		}
-		in.PublishInput = normalized
-		if s.pubSvc == nil {
-			return nil, domain.NewError(http.StatusServiceUnavailable, domain.ErrInternal, "publication service unavailable", nil)
-		}
-		// Security Sanitize Guard: scan before publishing to public web
-		var findings []SanitizeFinding
-		if s.docSvc != nil {
-			if d, derr := s.docSvc.Get(ctx, pc, in.DocumentID); derr == nil {
-				var redacted string
-				redacted, findings = SanitizeMarkdown(d.ContentMarkdown)
-				if len(findings) > 0 {
-					if !in.AutoRedact {
-						return nil, domain.NewError(http.StatusConflict, domain.ErrConflict,
-							fmt.Sprintf("publish blocked: detected %d sensitive secret/internal-IP pattern(s); review via publication_preview or re-call with auto_redact=true", len(findings)),
-							map[string]any{"findings": findings})
-					}
-					upd, uerr := s.docSvc.Update(ctx, pc, doc.UpdateInput{
-						DocumentID:      d.ID,
-						BaseVersion:     d.HeadVersion,
-						ContentMarkdown: redacted,
-						ChangeSummary:   fmt.Sprintf("auto-redacted %d sensitive pattern(s) before publish", len(findings)),
-					})
-					if uerr != nil {
-						return nil, uerr
-					}
-					if upd.HeadVersionID != nil {
-						in.PublishInput.DocumentVersionID = *upd.HeadVersionID
-					}
-				}
-			}
-		}
-		// If delegation requires human approval, park inside agent_tasks with approval_digest
-		if pc.RequireApproval != nil && pc.RequireApproval["publication.publish"] {
-			if s.tasks == nil {
-				return nil, domain.NewError(http.StatusServiceUnavailable, domain.ErrInternal, "task service unavailable", nil)
-			}
-			var payload map[string]any
-			_ = json.Unmarshal(raw, &payload)
-			task, err := s.tasks.SubmitApprovalTask(ctx, pc, "publication.publish", "publisher", in.IdempotencyKey, payload)
-			if err != nil {
-				return nil, err
-			}
-			return map[string]any{
-				"task_id":         task.ID,
-				"task_status":     task.TaskStatus,
-				"mcp_task_state":  "working",
-				"status_message":  "Waiting for explicit human approval via CLI or admin API",
-				"approval_digest": task.ApprovalDigest,
-			}, nil
-		}
-		pubRes, err := s.pubSvc.Publish(ctx, pc, in.PublishInput)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{
-			"publication": pubRes,
-			"security_receipt": map[string]any{
-				"auto_redacted":  len(findings) > 0 && in.AutoRedact,
-				"findings_count": len(findings),
-				"findings":       findings,
-			},
-		}, nil
-
-	case "publication.retract":
-		if !pc.HasProfile("publisher") {
-			return nil, domain.NewError(http.StatusForbidden, domain.ErrScopeInsufficient, "publisher profile required", nil)
-		}
-		var in struct {
-			LogicalPublicationID uuid.UUID `json:"logical_publication_id"`
-		}
-		_ = json.Unmarshal(raw, &in)
-		if s.pubSvc == nil {
-			return nil, domain.NewError(http.StatusServiceUnavailable, domain.ErrInternal, "publication service unavailable", nil)
-		}
-		if err := s.pubSvc.Retract(ctx, pc, in.LogicalPublicationID); err != nil {
-			return nil, err
-		}
-		return map[string]any{"logical_publication_id": in.LogicalPublicationID, "public_access_blocked": true}, nil
 
 	case "access.grant":
 		if !pc.HasProfile("admin") {
@@ -1487,20 +1371,6 @@ func (s *Server) callTool(ctx context.Context, pc *domain.PrincipalContext, name
 			return nil, domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "action must be grant or revoke", nil)
 		}
 
-	case "publication_apply":
-		var in struct {
-			Action string `json:"action"`
-		}
-		_ = json.Unmarshal(raw, &in)
-		switch strings.ToLower(strings.TrimSpace(in.Action)) {
-		case "publish":
-			return s.callTool(ctx, pc, "publication_publish", raw)
-		case "retract":
-			return s.callTool(ctx, pc, "publication_retract", raw)
-		default:
-			return nil, domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "action must be publish or retract", nil)
-		}
-
 	case "knowledge_check_contradictions":
 		return s.handleCheckContradictions(ctx, pc, raw)
 
@@ -1601,8 +1471,8 @@ func (s *Server) callTool(ctx context.Context, pc *domain.PrincipalContext, name
 		if !pc.HasProfile("writer") {
 			return nil, domain.NewError(http.StatusForbidden, domain.ErrScopeInsufficient, "writer profile required", nil)
 		}
-		if s.collabSvc == nil {
-			return nil, domain.NewError(http.StatusServiceUnavailable, domain.ErrInternal, "collab service unavailable", nil)
+		if s.authSvc == nil {
+			return nil, domain.NewError(http.StatusServiceUnavailable, domain.ErrInternal, "auth service unavailable", nil)
 		}
 		var in struct {
 			SpaceID  string `json:"space_id"`
@@ -1619,7 +1489,7 @@ func (s *Server) callTool(ctx context.Context, pc *domain.PrincipalContext, name
 		if role == "" {
 			role = "editor"
 		}
-		invID, rawToken, err := s.collabSvc.CreateInvitation(ctx, pc, "space", sp.ID, role, in.MaxUses, in.TTLHours)
+		invID, rawToken, err := s.authSvc.CreateInvitation(ctx, pc, "space", sp.ID, role, in.MaxUses, in.TTLHours)
 		if err != nil {
 			return nil, err
 		}
@@ -1930,58 +1800,6 @@ func (s *Server) callTool(ctx context.Context, pc *domain.PrincipalContext, name
 			return nil
 		})
 		return map[string]any{"total": len(items), "categories": items}, err
-
-	case "page_get":
-		var in struct {
-			Slug string `json:"slug"`
-		}
-		_ = json.Unmarshal(raw, &in)
-		if s.appPool == nil {
-			return nil, domain.NewError(http.StatusNotFound, domain.ErrNotFound, "page not found", nil)
-		}
-		var out map[string]any
-		err := s.appPool.WithTenantTx(ctx, pc.TenantID, func(tx pgx.Tx) error {
-			var title, subtitle, md string
-			if e := tx.QueryRow(ctx, `SELECT title, subtitle, content_markdown FROM site_pages WHERE slug = $1`, in.Slug).Scan(&title, &subtitle, &md); e != nil {
-				return e
-			}
-			out = map[string]any{"slug": in.Slug, "title": title, "subtitle": subtitle, "content_markdown": md}
-			return nil
-		})
-		return out, err
-
-	case "page_update":
-		if !pc.HasProfile("writer") {
-			return nil, domain.NewError(http.StatusForbidden, domain.ErrScopeInsufficient, "writer profile required", nil)
-		}
-		var in struct {
-			Slug            string `json:"slug"`
-			Title           string `json:"title"`
-			Subtitle        string `json:"subtitle"`
-			ContentMarkdown string `json:"content_markdown"`
-		}
-		_ = json.Unmarshal(raw, &in)
-		if strings.TrimSpace(in.Slug) == "" {
-			return nil, domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "slug is required", nil)
-		}
-		title := strings.TrimSpace(in.Title)
-		if title == "" {
-			title = in.Slug
-		}
-		if s.appPool != nil {
-			err := s.appPool.WithTenantTx(ctx, pc.TenantID, func(tx pgx.Tx) error {
-				_, e := tx.Exec(ctx, `
-					INSERT INTO site_pages (tenant_id, slug, title, subtitle, content_markdown)
-					VALUES ($1, $2, $3, $4, $5)
-					ON CONFLICT (tenant_id, slug) DO UPDATE SET title = EXCLUDED.title, subtitle = EXCLUDED.subtitle, content_markdown = EXCLUDED.content_markdown, updated_at = NOW()`,
-					pc.TenantID, in.Slug, title, in.Subtitle, in.ContentMarkdown)
-				return e
-			})
-			if err != nil {
-				return nil, err
-			}
-		}
-		return map[string]any{"slug": in.Slug, "updated": true}, nil
 
 	case "attachment_list":
 		var in struct {

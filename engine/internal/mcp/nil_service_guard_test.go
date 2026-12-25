@@ -13,7 +13,7 @@ import (
 // instead of panicking when the server is built without that service. Pure argument
 // validation still wins over the service check.
 func TestToolsReportUnavailableServicesInsteadOfPanicking(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -27,7 +27,6 @@ func TestToolsReportUnavailableServicesInsteadOfPanicking(t *testing.T) {
 		})
 	}
 	id := uuid.NewString()
-	pubArgs := `"site_id":"` + id + `","document_id":"` + id + `","document_version_id":"` + id + `"`
 
 	cases := []struct {
 		name string
@@ -44,13 +43,6 @@ func TestToolsReportUnavailableServicesInsteadOfPanicking(t *testing.T) {
 		{"document_archive nil doc service", "document_archive", `{"document_id":"` + id + `","action":"archive"}`, "document service unavailable"},
 		{"relation_create nil doc service", "relation_create", `{"source_document_id":"` + id + `","relation_type":"reference","target_uri":"x"}`, "document service unavailable"},
 		{"relation_list nil doc service", "relation_list", `{"document_id":"` + id + `"}`, "document service unavailable"},
-		// Publication tools validate input before the service check.
-		{"publication_preview nil service", "publication_preview", `{` + pubArgs + `,"slug":"x"}`, "publication service unavailable"},
-		{"publication_preview bad visibility first", "publication_preview", `{` + pubArgs + `,"visibility":"private"}`, "visibility must be one of public, unlisted, members_only, password"},
-		{"publication_apply publish nil service", "publication_apply", `{"action":"publish",` + pubArgs + `,"slug":"x"}`, "publication service unavailable"},
-		{"publication_apply publish bad slug first", "publication_apply", `{"action":"publish",` + pubArgs + `,"slug":"bad slug"}`, "slug must be 1-80 characters"},
-		{"publication_apply retract nil service", "publication_apply", `{"action":"retract","logical_publication_id":"` + id + `"}`, "publication service unavailable"},
-		{"publication_retract nil service", "publication_retract", `{"logical_publication_id":"` + id + `"}`, "publication service unavailable"},
 		// Access tools delegate through access_manage.
 		{"access_manage grant nil auth service", "access_manage", `{"action":"grant","subject_type":"user","subject_id":"` + id + `","resource_type":"space","resource_id":"` + id + `","role":"viewer","effect":"allow"}`, "auth service unavailable"},
 		{"access_manage revoke nil auth service", "access_manage", `{"action":"revoke","grant_id":"` + id + `"}`, "auth service unavailable"},

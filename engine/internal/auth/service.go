@@ -70,11 +70,10 @@ type BootstrapResult struct {
 	PrincipalID uuid.UUID `json:"principal_id"`
 	WorkspaceID uuid.UUID `json:"workspace_id"`
 	SpaceID     uuid.UUID `json:"space_id"`
-	SiteID      uuid.UUID `json:"site_id"`
 	AdminPAT    string    `json:"admin_pat"`
 }
 
-// BootstrapAdmin initializes the first admin, personal tenant, workspace, root space, site & initial PAT.
+// BootstrapAdmin initializes the first admin, personal tenant, workspace, root space & initial PAT.
 // Strictly one-time: refuses to run if any user principal already exists.
 func (s *Service) BootstrapAdmin(ctx context.Context, email, handle, displayName, password string) (*BootstrapResult, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
@@ -128,7 +127,6 @@ func (s *Service) createPersonal(ctx context.Context, email, handle, displayName
 	principalID := domain.NewID()
 	workspaceID := domain.NewID()
 	spaceID := domain.NewID()
-	siteID := domain.NewID()
 
 	var patPlain string
 	action, reason := "account.register", "self_registration"
@@ -190,7 +188,7 @@ func (s *Service) createPersonal(ctx context.Context, email, handle, displayName
 	if err != nil {
 		return nil, fmt.Errorf("create space_closure: %w", err)
 	}
-	// Grant owner on tenant, workspace, space, site
+	// Grant owner on tenant, workspace, space
 	for _, g := range []struct {
 		rtype string
 		rid   uuid.UUID
@@ -198,7 +196,6 @@ func (s *Service) createPersonal(ctx context.Context, email, handle, displayName
 		{"tenant", tenantID},
 		{"workspace", workspaceID},
 		{"space", spaceID},
-		{"publication_site", siteID},
 	} {
 		_, err = tx.Exec(ctx, `
 			INSERT INTO acl_grants (id, tenant_id, subject_type, subject_id, resource_type, resource_id, role, effect, grant_source, grant_status, granted_by)
@@ -207,13 +204,6 @@ func (s *Service) createPersonal(ctx context.Context, email, handle, displayName
 		if err != nil {
 			return nil, fmt.Errorf("grant %s owner: %w", g.rtype, err)
 		}
-	}
-	_, err = tx.Exec(ctx, `
-		INSERT INTO publication_sites (id, tenant_id, handle, title, subtitle, owner_principal_id, bound_space_ids)
-		VALUES ($1, $2, $3, $4, 'Personal Knowledge & Blog', $5, $6)
-	`, siteID, tenantID, handle, displayName, principalID, []uuid.UUID{spaceID})
-	if err != nil {
-		return nil, fmt.Errorf("create publication site: %w", err)
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO audit_events (id, tenant_id, actor_principal_id, action, resource_type, resource_id, result, reason_code)
@@ -231,7 +221,6 @@ func (s *Service) createPersonal(ctx context.Context, email, handle, displayName
 		PrincipalID: principalID,
 		WorkspaceID: workspaceID,
 		SpaceID:     spaceID,
-		SiteID:      siteID,
 		AdminPAT:    patPlain,
 	}, nil
 }

@@ -71,7 +71,7 @@ func TestReviewDetailsPagingSQLGuard(t *testing.T) {
 		}
 		return strings.ReplaceAll(string(raw), "\r\n", "\n")
 	}
-	studio := read("studio.go")
+	studio := read("doc_review.go")
 	limits := read("document_review_list.go")
 	all := studio + "\n" + limits
 	for _, want := range []string{
@@ -86,7 +86,7 @@ func TestReviewDetailsPagingSQLGuard(t *testing.T) {
 		`encodeTimeIDCursor(timeIDCursor{at: last.CreatedAt, id: last.ID})`,
 		`"total": total, "has_more": hasMore, "next_cursor": nextCursor`,
 		`register("GET /api/v1/documents/{id}/review", "knowledge:read", r.reviewDetails)`,
-		`annotations := make([]collab.Annotation, 0)`,
+		`annotations := make([]doc.Annotation, 0)`,
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("review paging guard missing %q", want)
@@ -95,7 +95,7 @@ func TestReviewDetailsPagingSQLGuard(t *testing.T) {
 	for _, banned := range []string{
 		"OFFSET ",
 		"FROM document_annotations WHERE document_id=$1 ORDER BY created_at DESC`",
-		"var annotations []collab.Annotation",
+		"var annotations []doc.Annotation",
 	} {
 		if strings.Contains(all, banned) {
 			t.Errorf("review paging guard still contains %q", banned)

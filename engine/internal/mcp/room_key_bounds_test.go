@@ -59,7 +59,7 @@ func TestValidateMCPRoomArg(t *testing.T) {
 // Every room-taking MCP tool rejects an overlong room argument with 400 before dispatch reaches
 // the handler (nil-service server: only the shared pre-dispatch guard can produce this error).
 func TestRoomToolsRejectOverlongRoomBeforeDispatch(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -108,7 +108,7 @@ func TestRoomToolsRejectOverlongRoomBeforeDispatch(t *testing.T) {
 
 // The axiqra://bootstrap/current resource shares bootstrapBundle's room bound.
 func TestBootstrapResourceRejectsOverlongRoom(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}, Scopes: map[string]bool{"knowledge:read": true}}
 	over := strings.Repeat("a", mcpRoomArgMaxBytes+1)
 	resp := srv.Dispatch(context.Background(), pc, RPCRequest{
@@ -122,7 +122,7 @@ func TestBootstrapResourceRejectsOverlongRoom(t *testing.T) {
 
 // room_read's tool description and the product manual both state the 128-byte room key cap.
 func TestRoomArgBoundDocumented(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}, Scopes: map[string]bool{"knowledge:read": true}}
 	ctx := WithToolset(context.Background(), "all")
 	resp := srv.Dispatch(ctx, pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/list"})
@@ -148,7 +148,7 @@ func TestRoomArgBoundDocumented(t *testing.T) {
 // Room-key validation inside the MCP methods shared with REST and the relay room list guard
 // direct (non-tools/call) entry points before any DB or state access.
 func TestRoomMethodsRejectOverlongRoom(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ActorType: "user", ToolProfiles: []string{"reader", "writer"}, Scopes: map[string]bool{"knowledge:read": true, "knowledge:write": true}}
 	over := strings.Repeat("a", mcpRoomArgMaxBytes+1)
 	ctx := context.Background()

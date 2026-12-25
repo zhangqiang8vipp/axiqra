@@ -1,8 +1,0 @@
-FROM alpine:3.21
-RUN apk add --no-cache ca-certificates tzdata
-COPY axiqra-engine /usr/local/bin/axiqra-engine
-COPY axiqra-migrate /usr/local/bin/axiqra-migrate
-RUN chmod +x /usr/local/bin/axiqra-engine /usr/local/bin/axiqra-migrate
-EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/axiqra-engine"]
-CMD ["serve"]

@@ -44,7 +44,7 @@ jobs:
           AXIQRA_TOKEN: ${{ secrets.AXIQRA_EVAL_PAT }}
         run: |
           go run ./cmd/axiqra-eval \
-            -cases ../docs/ops/eval/retrieval-eval.json \
+            -cases ../docs/kb/retrieval-eval.json \
             -url "${{ github.event.inputs.endpoint || 'https://mcp.axiqra.com/mcp' }}" \
             -json-out ../retrieval-eval-report.json
       - name: Upload eval report

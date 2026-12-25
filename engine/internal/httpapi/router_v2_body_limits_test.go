@@ -34,13 +34,11 @@ func TestRouterV2HandlersUseBoundedDecoders(t *testing.T) {
 			t.Errorf("router_v2.go still contains %q", needle)
 		}
 	}
-	// 8 handlers already migrated in §117/§118 (login, switch-tenant, chat
-	// messages/stream, public ask, SSO providers, SCIM create/patch) + 20 here.
-	if got := strings.Count(text, "decodeRequiredJSONBody("); got != 28 {
-		t.Errorf("router_v2.go decodeRequiredJSONBody count = %d, want 28", got)
+	if got := strings.Count(text, "decodeRequiredJSONBody("); got != 16 {
+		t.Errorf("router_v2.go decodeRequiredJSONBody count = %d, want 16", got)
 	}
-	if got := strings.Count(text, "readBoundedRawBody("); got != 2 {
-		t.Errorf("router_v2.go readBoundedRawBody count = %d, want 2", got)
+	if got := strings.Count(text, "readBoundedRawBody("); got != 1 {
+		t.Errorf("router_v2.go readBoundedRawBody count = %d, want 1", got)
 	}
 	for _, want := range []string{
 		"decodeRequiredJSONBody(req.Body, patCreateBodyMaxBytes, &in)",
@@ -49,22 +47,13 @@ func TestRouterV2HandlersUseBoundedDecoders(t *testing.T) {
 		"decodeRequiredJSONBody(req.Body, conflictResolveBodyMaxBytes, &in)",
 		"decodeRequiredJSONBody(req.Body, documentRelationBodyMaxBytes, &in)",
 		"decodeRequiredJSONBody(req.Body, memoryRememberBodyMaxBytes, &in)",
-		"decodeRequiredJSONBody(req.Body, publicCommentBodyMaxBytes, &in)",
-		"decodeRequiredJSONBody(req.Body, commentModerateBodyMaxBytes, &in)",
 		"decodeRequiredJSONBody(req.Body, annotationCreateBodyMaxBytes, &in)",
 		"decodeRequiredJSONBody(req.Body, verificationCreateBodyMaxBytes, &in)",
 		"decodeRequiredJSONBody(req.Body, invitationCreateBodyMaxBytes, &in)",
 		"decodeRequiredJSONBody(req.Body, invitationAcceptBodyMaxBytes, &in)",
-		"decodeRequiredJSONBody(req.Body, realtimeSessionBodyMaxBytes, &in)",
-		"decodeRequiredJSONBody(req.Body, realtimeFlushBodyMaxBytes, &in)",
 		"decodeRequiredJSONBody(req.Body, ingestURLBodyMaxBytes, &in)",
-		"decodeRequiredJSONBody(req.Body, artifactRegisterBodyMaxBytes, &in)",
 		"decodeRequiredJSONBody(req.Body, chatSessionCreateBodyMaxBytes, &in)",
-		"decodeRequiredJSONBody(req.Body, registryComponentBodyMaxBytes, &in)",
-		"decodeRequiredJSONBody(req.Body, templateCreateBodyMaxBytes, &in)",
-		"decodeRequiredJSONBody(req.Body, templateInstantiateBodyMaxBytes, &in)",
 		"readBoundedRawBody(req.Body, obsidianIngestMaxBytes)",
-		"readBoundedRawBody(req.Body, activityPubInboxMaxBytes)",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("router_v2.go missing %q", want)
@@ -74,28 +63,19 @@ func TestRouterV2HandlersUseBoundedDecoders(t *testing.T) {
 
 func TestRouterV2BodyLimitConstants(t *testing.T) {
 	limits := map[string]struct{ got, want int64 }{
-		"patCreate":           {patCreateBodyMaxBytes, compactMutationBodyBytes},
-		"spaceACLGrant":       {spaceACLGrantBodyMaxBytes, compactMutationBodyBytes},
-		"documentProposal":    {documentProposalBodyMaxBytes, 1 << 20},
-		"conflictResolve":     {conflictResolveBodyMaxBytes, compactMutationBodyBytes},
-		"documentRelation":    {documentRelationBodyMaxBytes, compactMutationBodyBytes},
-		"memoryRemember":      {memoryRememberBodyMaxBytes, 1 << 20},
-		"publicComment":       {publicCommentBodyMaxBytes, 1 << 20},
-		"commentModerate":     {commentModerateBodyMaxBytes, compactMutationBodyBytes},
-		"annotationCreate":    {annotationCreateBodyMaxBytes, 1 << 20},
-		"verificationCreate":  {verificationCreateBodyMaxBytes, 1 << 20},
-		"invitationCreate":    {invitationCreateBodyMaxBytes, compactMutationBodyBytes},
-		"invitationAccept":    {invitationAcceptBodyMaxBytes, compactMutationBodyBytes},
-		"realtimeSession":     {realtimeSessionBodyMaxBytes, 1 << 20},
-		"realtimeFlush":       {realtimeFlushBodyMaxBytes, 1 << 20},
-		"ingestURL":           {ingestURLBodyMaxBytes, 1 << 20},
-		"obsidianIngest":      {obsidianIngestMaxBytes, 50 << 20},
-		"artifactRegister":    {artifactRegisterBodyMaxBytes, 1 << 20},
-		"chatSessionCreate":   {chatSessionCreateBodyMaxBytes, 1 << 20},
-		"registryComponent":   {registryComponentBodyMaxBytes, 1 << 20},
-		"templateCreate":      {templateCreateBodyMaxBytes, 1 << 20},
-		"templateInstantiate": {templateInstantiateBodyMaxBytes, 1 << 20},
-		"activityPubInbox":    {activityPubInboxMaxBytes, 256 << 10},
+		"patCreate":          {patCreateBodyMaxBytes, compactMutationBodyBytes},
+		"spaceACLGrant":      {spaceACLGrantBodyMaxBytes, compactMutationBodyBytes},
+		"documentProposal":   {documentProposalBodyMaxBytes, 1 << 20},
+		"conflictResolve":    {conflictResolveBodyMaxBytes, compactMutationBodyBytes},
+		"documentRelation":   {documentRelationBodyMaxBytes, compactMutationBodyBytes},
+		"memoryRemember":     {memoryRememberBodyMaxBytes, 1 << 20},
+		"annotationCreate":   {annotationCreateBodyMaxBytes, 1 << 20},
+		"verificationCreate": {verificationCreateBodyMaxBytes, 1 << 20},
+		"invitationCreate":   {invitationCreateBodyMaxBytes, compactMutationBodyBytes},
+		"invitationAccept":   {invitationAcceptBodyMaxBytes, compactMutationBodyBytes},
+		"ingestURL":          {ingestURLBodyMaxBytes, 1 << 20},
+		"obsidianIngest":     {obsidianIngestMaxBytes, 50 << 20},
+		"chatSessionCreate":  {chatSessionCreateBodyMaxBytes, 1 << 20},
 	}
 	for name, tc := range limits {
 		if tc.got != tc.want {
@@ -106,26 +86,18 @@ func TestRouterV2BodyLimitConstants(t *testing.T) {
 
 func TestRouterV2JSONBodyLimitsAtBoundary(t *testing.T) {
 	limits := map[string]int64{
-		"patCreate":           patCreateBodyMaxBytes,
-		"spaceACLGrant":       spaceACLGrantBodyMaxBytes,
-		"documentProposal":    documentProposalBodyMaxBytes,
-		"conflictResolve":     conflictResolveBodyMaxBytes,
-		"documentRelation":    documentRelationBodyMaxBytes,
-		"memoryRemember":      memoryRememberBodyMaxBytes,
-		"publicComment":       publicCommentBodyMaxBytes,
-		"commentModerate":     commentModerateBodyMaxBytes,
-		"annotationCreate":    annotationCreateBodyMaxBytes,
-		"verificationCreate":  verificationCreateBodyMaxBytes,
-		"invitationCreate":    invitationCreateBodyMaxBytes,
-		"invitationAccept":    invitationAcceptBodyMaxBytes,
-		"realtimeSession":     realtimeSessionBodyMaxBytes,
-		"realtimeFlush":       realtimeFlushBodyMaxBytes,
-		"ingestURL":           ingestURLBodyMaxBytes,
-		"artifactRegister":    artifactRegisterBodyMaxBytes,
-		"chatSessionCreate":   chatSessionCreateBodyMaxBytes,
-		"registryComponent":   registryComponentBodyMaxBytes,
-		"templateCreate":      templateCreateBodyMaxBytes,
-		"templateInstantiate": templateInstantiateBodyMaxBytes,
+		"patCreate":          patCreateBodyMaxBytes,
+		"spaceACLGrant":      spaceACLGrantBodyMaxBytes,
+		"documentProposal":   documentProposalBodyMaxBytes,
+		"conflictResolve":    conflictResolveBodyMaxBytes,
+		"documentRelation":   documentRelationBodyMaxBytes,
+		"memoryRemember":     memoryRememberBodyMaxBytes,
+		"annotationCreate":   annotationCreateBodyMaxBytes,
+		"verificationCreate": verificationCreateBodyMaxBytes,
+		"invitationCreate":   invitationCreateBodyMaxBytes,
+		"invitationAccept":   invitationAcceptBodyMaxBytes,
+		"ingestURL":          ingestURLBodyMaxBytes,
+		"chatSessionCreate":  chatSessionCreateBodyMaxBytes,
 	}
 	for name, limit := range limits {
 		prefix, suffix := `{"name":"`, `"}`
@@ -198,8 +170,7 @@ func TestReadBoundedRawBody(t *testing.T) {
 	})
 	t.Run("endpoint raw limits at boundary", func(t *testing.T) {
 		for name, limit := range map[string]int64{
-			"obsidianIngest":   obsidianIngestMaxBytes,
-			"activityPubInbox": activityPubInboxMaxBytes,
+			"obsidianIngest": obsidianIngestMaxBytes,
 		} {
 			exact := strings.Repeat("z", int(limit))
 			got, err := readBoundedRawBody(strings.NewReader(exact), limit)

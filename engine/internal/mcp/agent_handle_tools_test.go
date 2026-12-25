@@ -14,7 +14,7 @@ import (
 // conversation_search: optional leading '@', <=64 bytes, no whitespace; anything else is 400
 // before any DB access. Empty keeps the existing default (no filter, or "agent" for room_post).
 func TestReadWriteAgentHandleValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -101,7 +101,7 @@ func TestReadWriteAgentHandleValidation(t *testing.T) {
 }
 
 func TestReadWriteAgentHandleDescriptions(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	want := map[string]string{
 		"room_read":           "`for_agent` and `claim_for` must be agent handles",
 		"room_post":           "anything else is rejected with 400 `from_agent must be an agent handle`",

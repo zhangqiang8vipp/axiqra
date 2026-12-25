@@ -34,7 +34,7 @@ func TestWarRoomPhase12LivePG18(t *testing.T) {
 		ActorType:    "user",
 		ToolProfiles: []string{"reader", "writer", "admin"},
 	}
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	srv.SetDB(pool)
 	srv.waitPollInterval = 40 * time.Millisecond
 

@@ -9,17 +9,14 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/axiqra/engine/internal/agent"
-	"github.com/axiqra/engine/internal/artifacts"
 	"github.com/axiqra/engine/internal/auth"
-	"github.com/axiqra/engine/internal/collab"
-	"github.com/axiqra/engine/internal/commerce"
-	"github.com/axiqra/engine/internal/components"
 	"github.com/axiqra/engine/internal/config"
 	"github.com/axiqra/engine/internal/db"
 	"github.com/axiqra/engine/internal/doc"
@@ -29,13 +26,21 @@ import (
 	"github.com/axiqra/engine/internal/ingest"
 	"github.com/axiqra/engine/internal/mcp"
 	"github.com/axiqra/engine/internal/memory"
-	"github.com/axiqra/engine/internal/network"
-	"github.com/axiqra/engine/internal/pub"
 	"github.com/axiqra/engine/internal/rag"
-	"github.com/axiqra/engine/internal/registry"
 	"github.com/axiqra/engine/internal/space"
 	"github.com/axiqra/engine/internal/storage"
 )
+
+func normalizeMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "kb":
+		return "kb"
+	case "orch":
+		return "orch"
+	default:
+		return "all"
+	}
+}
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})))
@@ -118,10 +123,12 @@ func main() {
 		fs := flag.NewFlagSet("mcp-stdio", flag.ExitOnError)
 		pat := fs.String("pat", os.Getenv("AXIQRA_PAT"), "Personal Access Token")
 		e2eeKey := fs.String("e2ee-key", os.Getenv("AXIQRA_E2EE_PRIVATE_KEY"), "SM2 E2EE Private Key (64-hex)")
+		mode := fs.String("mode", os.Getenv("AXIQRA_MODE"), "Kernel mode: all (default) | kb | orch")
 		toolset := fs.String("toolset", os.Getenv("AXIQRA_MCP_TOOLSET"), "MCP toolset filter: core (default), core,knowledge, all, war-room")
 		_ = fs.Parse(os.Args[2:])
 
-		app, cleanup, err := buildApp(ctx, cfg)
+		k := normalizeMode(*mode)
+		app, cleanup, err := buildApp(ctx, cfg, k)
 		if err != nil {
 			slog.Error("init app failed", "err", err)
 			os.Exit(1)
@@ -132,7 +139,11 @@ func main() {
 			slog.Error("authenticate PAT failed", "err", err)
 			os.Exit(1)
 		}
-		mcpCtx := mcp.WithToolset(mcp.WithE2EEPrivateKey(ctx, *e2eeKey), *toolset)
+		ts := *toolset
+		if ts == "" && (k == "kb" || k == "orch") {
+			ts = "all"
+		}
+		mcpCtx := mcp.WithKernel(mcp.WithToolset(mcp.WithE2EEPrivateKey(ctx, *e2eeKey), ts), k)
 		if err := app.mcpServer.ServeStdio(mcpCtx, pc, os.Stdin, os.Stdout); err != nil {
 			slog.Error("mcp stdio error", "err", err)
 			os.Exit(1)
@@ -144,7 +155,7 @@ func main() {
 		label := fs.String("label", "cli-pat", "PAT label")
 		profile := fs.String("profile", "writer", "MCP profile: reader|writer|publisher|admin")
 		_ = fs.Parse(os.Args[2:])
-		app, cleanup, err := buildApp(ctx, cfg)
+		app, cleanup, err := buildApp(ctx, cfg, "all")
 		if err != nil {
 			slog.Error("init app failed", "err", err)
 			os.Exit(1)
@@ -167,7 +178,7 @@ func main() {
 		token := fs.String("pat", os.Getenv("AXIQRA_PAT"), "Human approver PAT")
 		approveID := fs.String("approve", "", "Agent task UUID to approve")
 		_ = fs.Parse(os.Args[2:])
-		app, cleanup, err := buildApp(ctx, cfg)
+		app, cleanup, err := buildApp(ctx, cfg, "orch")
 		if err != nil {
 			slog.Error("init app failed", "err", err)
 			os.Exit(1)
@@ -196,7 +207,7 @@ func main() {
 		token := fs.String("pat", os.Getenv("AXIQRA_PAT"), "User PAT")
 		query := fs.String("query", "", "Search memories")
 		_ = fs.Parse(os.Args[2:])
-		app, cleanup, err := buildApp(ctx, cfg)
+		app, cleanup, err := buildApp(ctx, cfg, "kb")
 		if err != nil {
 			slog.Error("init app failed", "err", err)
 			os.Exit(1)
@@ -224,7 +235,7 @@ func main() {
 			slog.Error("valid --tenant UUID required", "err", err)
 			os.Exit(1)
 		}
-		app, cleanup, err := buildApp(ctx, cfg)
+		app, cleanup, err := buildApp(ctx, cfg, "kb")
 		if err != nil {
 			slog.Error("init app failed", "err", err)
 			os.Exit(1)
@@ -257,93 +268,82 @@ func main() {
 		slog.Info("reindex completed", "tenant_id", tid, "docs", len(docIDs))
 
 	case "serve":
-		app, cleanup, err := buildApp(ctx, cfg)
+		fs := flag.NewFlagSet("serve", flag.ExitOnError)
+		mode := fs.String("mode", os.Getenv("AXIQRA_MODE"), "Kernel mode: all (default) | kb | orch")
+		_ = fs.Parse(os.Args[2:])
+		k := normalizeMode(*mode)
+
+		app, cleanup, err := buildApp(ctx, cfg, k)
 		if err != nil {
 			slog.Error("init app failed", "err", err)
 			os.Exit(1)
 		}
 		defer cleanup()
 
-		// 1. Outbox Search Indexer Worker
-		idxWorker := events.NewWorker(app.adminPool, events.ConsumerSearchIndexer, func(wctx context.Context, env domain.EventEnvelope) error {
-			if env.AggregateType == "document" {
-				return app.ragSvc.IndexDocument(wctx, env.TenantID, env.AggregateID)
-			}
-			return nil
-		})
-		go idxWorker.Run(ctx)
-
-		// 2. Outbox Webhook Fan-out Worker (SSRF-safe HMAC-SHA256)
+		// Shared workers: Webhook & SSE
 		whWorker := events.NewWorker(app.adminPool, events.ConsumerWebhookDispatcher, func(wctx context.Context, env domain.EventEnvelope) error {
 			return app.webhookSvc.DeliverEvent(wctx, env)
 		})
 		go whWorker.Run(ctx)
 
-		// 2b. Outbox SSE Live Broadcast Worker
 		sseWorker := events.NewWorker(app.adminPool, events.ConsumerSSEHub, func(wctx context.Context, env domain.EventEnvelope) error {
 			app.sseHub.Broadcast(env.TenantID, env.EventType, env)
 			return nil
 		})
 		go sseWorker.Run(ctx)
 
-		// 3. Lock-Free Daily Stats Batch Flusher (every 30s)
-		go func() {
-			t := time.NewTicker(30 * time.Second)
-			defer t.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					_, _ = app.statsCol.Flush(context.Background(), app.workerPool)
-					return
-				case <-t.C:
-					_, _ = app.statsCol.Flush(ctx, app.workerPool)
+		// KB Kernel workers
+		if k == "all" || k == "kb" {
+			idxWorker := events.NewWorker(app.adminPool, events.ConsumerSearchIndexer, func(wctx context.Context, env domain.EventEnvelope) error {
+				if env.AggregateType == "document" {
+					return app.ragSvc.IndexDocument(wctx, env.TenantID, env.AggregateID)
 				}
-			}
-		}()
+				return nil
+			})
+			go idxWorker.Run(ctx)
 
-		// 4. Orphan Blob Garbage Collector (every 1h)
-		go func() {
-			t := time.NewTicker(1 * time.Hour)
-			defer t.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-t.C:
-					_, _ = app.blobSvc.CleanupOrphans(ctx, app.adminPool)
+			go func() {
+				t := time.NewTicker(1 * time.Hour)
+				defer t.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-t.C:
+						_, _ = app.blobSvc.CleanupOrphans(ctx, app.adminPool)
+					}
 				}
-			}
-		}()
+			}()
+		}
 
-		// 5. Stale Relay Presence Sweeper (every 30s): flip expired relay nodes offline and
-		// broadcast agent.status offline for agents no longer served by another fresh node.
-		go func() {
-			t := time.NewTicker(mcp.RelaySweepInterval)
-			defer t.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-t.C:
-					app.mcpServer.SweepStaleRelays(ctx)
+		// Orch Kernel workers
+		if k == "all" || k == "orch" {
+			go func() {
+				t := time.NewTicker(mcp.RelaySweepInterval)
+				defer t.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-t.C:
+						app.mcpServer.SweepStaleRelays(ctx)
+					}
 				}
-			}
-		}()
+			}()
 
-		// 6. Task Lease Sweeper (every 15s): reclaim expired task dispatch leases across
-		// active tenants, reopening tasks with exponential backoff (or failing at max retries).
-		go func() {
-			t := time.NewTicker(mcp.TaskLeaseSweepInterval)
-			defer t.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-t.C:
-					app.mcpServer.SweepTaskLeases(ctx)
+			go func() {
+				t := time.NewTicker(mcp.TaskLeaseSweepInterval)
+				defer t.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-t.C:
+						app.mcpServer.SweepTaskLeases(ctx)
+					}
 				}
-			}
-		}()
+			}()
+		}
 
 		srv := &http.Server{
 			Addr:              cfg.HTTPAddr,
@@ -356,7 +356,7 @@ func main() {
 			defer c()
 			_ = srv.Shutdown(shutCtx)
 		}()
-		slog.Info("axiqra-engine listening", "addr", cfg.HTTPAddr, "core_catalog_components", app.catalog.Count())
+		slog.Info("axiqra-engine listening", "addr", cfg.HTTPAddr, "mode", k)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			slog.Error("http server error", "err", err)
 			os.Exit(1)
@@ -378,14 +378,12 @@ type application struct {
 	taskRuntime *agent.TaskRuntime
 	webhookSvc  *events.WebhookService
 	sseHub      *events.SSEHub
-	statsCol    *pub.StatsCollector
 	blobSvc     *storage.Service
 	mcpServer   *mcp.Server
 	router      *httpapi.Router
-	catalog     *components.Catalog
 }
 
-func buildApp(ctx context.Context, cfg config.Config) (*application, func(), error) {
+func buildApp(ctx context.Context, cfg config.Config, mode string) (*application, func(), error) {
 	appPool, err := db.Connect(ctx, cfg.DatabaseAppURL)
 	if err != nil {
 		return nil, nil, err
@@ -401,10 +399,6 @@ func buildApp(ctx context.Context, cfg config.Config) (*application, func(), err
 		workerPool.Close()
 		return nil, nil, err
 	}
-	catalog, err := components.LoadCoreCatalog()
-	if err != nil {
-		return nil, nil, err
-	}
 	blobStore, err := storage.NewLocalVolumeStore(cfg.BlobStorageDir)
 	if err != nil {
 		return nil, nil, err
@@ -413,43 +407,35 @@ func buildApp(ctx context.Context, cfg config.Config) (*application, func(), err
 	authSvc := auth.NewService(appPool, adminPool)
 	oauthSvc := auth.NewOAuthService(appPool, adminPool, cfg.PublicBaseURL, cfg.MCPPublicURL, cfg.EnableDCRCompat)
 	spaceSvc := space.NewService(appPool, authSvc, cfg.MaxSpaceDepth)
-	docSvc := doc.NewService(appPool, authSvc, catalog)
+	docSvc := doc.NewService(appPool, authSvc)
 	embedder := rag.NewOpenAICompatEmbedder(cfg.EmbeddingBaseURL, cfg.EmbeddingAPIKey, cfg.EmbeddingModel, cfg.EmbeddingSpace, cfg.EmbeddingDim)
-	ragSvc := rag.NewService(appPool, workerPool, authSvc, catalog, embedder)
+	ragSvc := rag.NewService(appPool, workerPool, authSvc, embedder)
 	ragSvc.SetReranker(rag.NewOpenAICompatReranker(cfg.RerankBaseURL, cfg.RerankAPIKey, cfg.RerankModel))
 	chatSvc := rag.NewChatService(ragSvc, cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel)
 	memSvc := memory.NewService(appPool, authSvc)
-	pubSvc := pub.NewService(appPool, authSvc, catalog, cfg.PublicBaseURL)
-	statsCol := pub.NewStatsCollector()
 	blobSvc := storage.NewService(appPool, blobStore, cfg.MaxUploadBytes)
 	taskRuntime := agent.NewTaskRuntime(appPool, authSvc)
 	sseHub := events.NewSSEHub()
-	wsHub := collab.NewWSHub()
 	webhookSvc := events.NewWebhookService(appPool, workerPool)
 	webPushSvc := events.NewWebPushService(appPool, cfg.WebPushVAPIDPublicKey, cfg.WebPushVAPIDPrivateKey, cfg.WebPushVAPIDSubject)
 	sseHub.SetBroadcastHook(webPushSvc.HandleSSEEvent)
-	collabSvc := collab.NewService(appPool, adminPool, authSvc, docSvc)
 	ingestSvc := ingest.NewService(appPool, spaceSvc, docSvc, cfg.DoclingURL)
-	artifactSvc := artifacts.NewService(appPool)
-	networkSvc := network.NewService(appPool, cfg.PublicBaseURL)
-	registrySvc := registry.NewService(appPool, docSvc)
-	commerceSvc := commerce.NewService(appPool, adminPool)
 	features := make(map[string]bool, len(cfg.FeatureFlags))
 	for _, name := range cfg.FeatureFlags {
 		features[name] = true
 	}
 
-	mcpSrv := mcp.NewServer(authSvc, spaceSvc, docSvc, ragSvc, memSvc, pubSvc, taskRuntime, catalog)
+	mcpSrv := mcp.NewServer(authSvc, spaceSvc, docSvc, ragSvc, memSvc, taskRuntime)
 	mcpSrv.SetDB(appPool)
 	mcpSrv.SetAdminPool(adminPool)
 	mcpSrv.SetFeatures(features)
 	mcpSrv.SetSSE(sseHub)
 	mcpSrv.SetIngest(ingestSvc)
-	mcpSrv.SetCollab(collabSvc)
 	mcpSrv.SetPublicBaseURL(cfg.PublicBaseURL)
 	mcpSrv.SetLLM(cfg.LLMBaseURL, cfg.LLMAPIKey, cfg.LLMModel)
 
 	router := httpapi.NewRouter(httpapi.Services{
+		Mode:               mode,
 		AppPool:            appPool,
 		AdminPool:          adminPool,
 		Auth:               authSvc,
@@ -459,22 +445,13 @@ func buildApp(ctx context.Context, cfg config.Config) (*application, func(), err
 		RAG:                ragSvc,
 		Chat:               chatSvc,
 		Memory:             memSvc,
-		Pub:                pubSvc,
-		Stats:              statsCol,
 		Blob:               blobSvc,
 		Tasks:              taskRuntime,
 		MCP:                mcpSrv,
 		SSE:                sseHub,
-		WSHub:              wsHub,
 		Webhooks:           webhookSvc,
 		WebPush:            webPushSvc,
-		Collab:             collabSvc,
 		Ingest:             ingestSvc,
-		Artifacts:          artifactSvc,
-		Network:            networkSvc,
-		Registry:           registrySvc,
-		Commerce:           commerceSvc,
-		Catalog:            catalog,
 		PublicBaseURL:      cfg.PublicBaseURL,
 		CORSAllowedOrigins: cfg.CORSAllowedOrigins,
 		PublicRPM:          cfg.RateLimitPublicRPM,
@@ -497,10 +474,8 @@ func buildApp(ctx context.Context, cfg config.Config) (*application, func(), err
 		taskRuntime: taskRuntime,
 		webhookSvc:  webhookSvc,
 		sseHub:      sseHub,
-		statsCol:    statsCol,
 		blobSvc:     blobSvc,
 		mcpServer:   mcpSrv,
 		router:      router,
-		catalog:     catalog,
 	}, cleanup, nil
 }

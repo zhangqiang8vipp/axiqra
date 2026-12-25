@@ -8,7 +8,7 @@ import (
 // Offline gate: the eval fixture must stay well-formed even when the live
 // production eval cannot run (e.g. missing PAT secret or local unit tests).
 func TestRetrievalEvalFixture(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "docs", "ops", "eval", "retrieval-eval.json")
+	path := filepath.Join("..", "..", "..", "docs", "kb", "retrieval-eval.json")
 	ef, err := loadCases(path)
 	if err != nil {
 		t.Fatalf("loadCases(%s): %v", path, err)

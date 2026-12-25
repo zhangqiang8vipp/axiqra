@@ -14,16 +14,14 @@ func TestACLRevokeGuardDocs(t *testing.T) {
 	}
 	reg := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	for _, want := range []string{
-		"revoke validates before DB access (§149): grant_id and delegation_id must not be the zero uuid (400 otherwise)",
-		"revoking a grant requires administering the grant's resource and never revokes a role ranked above your own (403 cannot revoke a role higher than your own)",
-		"a delegation can only be revoked by its delegating human or a tenant owner/admin",
+		"revoke validates non-zero uuid and caller ceiling",
 	} {
 		if !strings.Contains(reg, want) {
 			t.Errorf("tools_registry.go missing %q", want)
 		}
 	}
 	for _, want := range []string{
-		"Revoke (§149): `access_manage(action='revoke')` validates before DB access",
+		"Revoke: `access_manage(action='revoke')` validates before DB access",
 		"grant_id and delegation_id must be non-zero uuids (400 otherwise)",
 		"never revokes a role ranked above your own (403 cannot revoke a role higher than your own)",
 		"a delegation can only be revoked by its delegating human or a tenant owner/admin",
@@ -32,8 +30,7 @@ func TestACLRevokeGuardDocs(t *testing.T) {
 			t.Errorf("product manual missing %q", want)
 		}
 	}
-	// The §148 grant/invite sentences must remain intact.
-	if !strings.Contains(reg, "grant validates before DB access (§148)") || !strings.Contains(productManualMarkdown, "Access writes (§148)") {
-		t.Error("§148 documentation was dropped")
+	if !strings.Contains(reg, "grant validates before DB access:") || !strings.Contains(productManualMarkdown, "Access writes:") {
+		t.Error("grant/invite documentation was dropped")
 	}
 }

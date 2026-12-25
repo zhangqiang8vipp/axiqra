@@ -144,7 +144,7 @@ func mustParseRFC3339(t *testing.T, s string) (out time.Time) {
 }
 
 func TestConversationTaskP2ValidationWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -194,7 +194,7 @@ func TestConversationTaskP2ValidationWithoutDB(t *testing.T) {
 }
 
 func TestACPBridgeInitializeAndParsingFailure(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}, Scopes: map[string]bool{"knowledge:read": true}}
 
 	status, payload := srv.HandleACPRPC(context.Background(), pc, json.RawMessage(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))

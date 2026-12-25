@@ -22,11 +22,11 @@ func TestRemainingHandlersUseBoundedDecoders(t *testing.T) {
 		required  int
 		forbidden []string
 	}{
-		{"router.go", 14, []string{"json.NewDecoder(req.Body)", "json.NewDecoder("}},
+		{"router.go", 13, []string{"json.NewDecoder(req.Body)", "json.NewDecoder("}},
 		{"router_e2ee.go", 7, []string{"json.NewDecoder("}},
-		{"router_parity.go", 6, []string{"json.NewDecoder("}},
+		{"router_parity.go", 5, []string{"json.NewDecoder("}},
 		{"webhooks.go", 2, []string{"json.NewDecoder("}},
-		{"studio.go", 1, []string{"json.NewDecoder("}},
+		{"doc_review.go", 1, []string{"json.NewDecoder("}},
 		{"conversation_invites.go", 0, []string{"json.NewDecoder(", "io.ReadAll(io.LimitReader(req.Body, 8*1024))"}},
 	}
 	for _, tc := range cases {
@@ -56,7 +56,6 @@ func TestRemainingHandlersUseBoundedDecoders(t *testing.T) {
 func TestRemainingBodyLimitsRejectOversizedPayloads(t *testing.T) {
 	limits := map[string]int64{
 		"spacePatch":         spacePatchBodyMaxBytes,
-		"pagePut":            pagePutBodyMaxBytes,
 		"askConfig":          askConfigBodyMaxBytes,
 		"roomHeartbeat":      roomHeartbeatBodyMaxBytes,
 		"warRoomRewind":      warRoomRewindBodyMaxBytes,
@@ -66,7 +65,6 @@ func TestRemainingBodyLimitsRejectOversizedPayloads(t *testing.T) {
 		"documentUpdate":     documentUpdateBodyMaxBytes,
 		"documentPatch":      documentPatchBodyMaxBytes,
 		"search":             searchBodyMaxBytes,
-		"publish":            publicationPublishBodyMaxBytes,
 		"e2eeKey":            e2eeKeyBodyMaxBytes,
 		"e2eeKeyStatus":      e2eeKeyStatusBodyMaxBytes,
 		"e2eeRotateBatch":    e2eeRotateBatchBodyMaxBytes,
@@ -81,7 +79,6 @@ func TestRemainingBodyLimitsRejectOversizedPayloads(t *testing.T) {
 	}
 	want := map[string]int64{
 		"spacePatch":         compactMutationBodyBytes,
-		"pagePut":            1 << 20,
 		"askConfig":          compactMutationBodyBytes,
 		"roomHeartbeat":      compactMutationBodyBytes,
 		"warRoomRewind":      256 << 10,
@@ -91,7 +88,6 @@ func TestRemainingBodyLimitsRejectOversizedPayloads(t *testing.T) {
 		"documentUpdate":     1 << 20,
 		"documentPatch":      1 << 20,
 		"search":             compactMutationBodyBytes,
-		"publish":            1 << 20,
 		"e2eeKey":            compactMutationBodyBytes,
 		"e2eeKeyStatus":      compactMutationBodyBytes,
 		"e2eeRotateBatch":    1 << 20,

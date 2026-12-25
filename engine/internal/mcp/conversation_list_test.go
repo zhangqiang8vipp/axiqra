@@ -66,7 +66,7 @@ func TestParseConversationListArgs(t *testing.T) {
 // The conversation_list tool description and product manual document the strict project_id
 // and cursor contract added alongside the input bounds.
 func TestConversationListDocsMentionBounds(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	ctx := WithToolset(context.Background(), "all")
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader"}}
 	resp := srv.Dispatch(ctx, pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/list"})
@@ -222,7 +222,7 @@ func TestBuildConversationListQueryParityFields(t *testing.T) {
 }
 
 func TestConversationListValidationWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -256,7 +256,7 @@ func TestConversationListValidationWithoutDB(t *testing.T) {
 }
 
 func TestConversationListToolAdvertisesFilters(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer"}}
 	resp := srv.Dispatch(context.Background(), pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/list"})
 	tools := resp.Result.(map[string]any)["tools"].([]ToolDef)

@@ -21,7 +21,7 @@ import (
 func TestNoInlineMaxBytesReaderDecoderRemains(t *testing.T) {
 	files := []string{
 		"router.go", "router_v2.go", "router_parity.go", "router_e2ee.go",
-		"studio.go", "webhooks.go", "middleware.go",
+		"doc_review.go", "webhooks.go", "middleware.go",
 	}
 	for _, f := range files {
 		src, err := os.ReadFile(f)

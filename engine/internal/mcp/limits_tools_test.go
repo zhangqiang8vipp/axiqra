@@ -15,7 +15,7 @@ import (
 // an explicit limit strictly (1..max) before touching their service layer, instead of
 // silently clamping out-of-range values.
 func TestMCPToolLimitValidationCoreAndKnowledge(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -87,7 +87,7 @@ func TestMCPToolLimitValidationCoreAndKnowledge(t *testing.T) {
 }
 
 func TestMCPToolLimitDescriptions(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	want := map[string]string{
 		"space_list":       "limit is 1..50 (default 50)",
 		"document_list":    "limit is 1..50 (default 20)",
@@ -120,73 +120,10 @@ func TestMCPToolLimitDescriptions(t *testing.T) {
 	}
 }
 
-// public_list and public_search validate an explicit limit strictly instead of silently
-// clamping / falling back to the default, and document the range in their tool descriptions.
-func TestPublicToolLimitValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
-	call := func(tool, args string) RPCResponse {
-		return srv.dispatchPublic(context.Background(), "axiqra", RPCRequest{
-			JSONRPC: "2.0", ID: []byte("1"), Method: "tools/call",
-			Params: []byte(`{"name":"` + tool + `","arguments":` + args + `}`),
-		})
-	}
-
-	bad := []struct{ tool, args, want string }{
-		{"public_list", `{"limit":0}`, "limit must be between 1 and 50"},
-		{"public_list", `{"limit":-3}`, "limit must be between 1 and 50"},
-		{"public_list", `{"limit":51}`, "limit must be between 1 and 50"},
-		{"public_search", `{"query":"axiqra","limit":0}`, "limit must be between 1 and 20"},
-		{"public_search", `{"query":"axiqra","limit":-1}`, "limit must be between 1 and 20"},
-		{"public_search", `{"query":"axiqra","limit":21}`, "limit must be between 1 and 20"},
-		{"public_search", `{"limit":0}`, "query is required"},
-	}
-	for _, tc := range bad {
-		r := call(tc.tool, tc.args)
-		if r.Error == nil || !strings.Contains(r.Error.Message, tc.want) {
-			t.Errorf("%s %s: got %+v, want %q", tc.tool, tc.args, r.Error, tc.want)
-		}
-	}
-
-	// Valid limits pass validation and reach the service layer (unavailable without a DB).
-	ok := []struct{ tool, args, want string }{
-		{"public_list", `{}`, "public service unavailable"},
-		{"public_list", `{"limit":1}`, "public service unavailable"},
-		{"public_list", `{"limit":50}`, "public service unavailable"},
-		{"public_search", `{"query":"axiqra"}`, "public service unavailable"},
-		{"public_search", `{"query":"axiqra","limit":1}`, "public service unavailable"},
-		{"public_search", `{"query":"axiqra","limit":20}`, "public service unavailable"},
-	}
-	for _, tc := range ok {
-		r := call(tc.tool, tc.args)
-		if r.Error == nil || !strings.Contains(r.Error.Message, tc.want) {
-			t.Errorf("%s %s: got %+v, want %q", tc.tool, tc.args, r.Error, tc.want)
-		}
-	}
-
-	list := srv.dispatchPublic(context.Background(), "axiqra", RPCRequest{JSONRPC: "2.0", ID: []byte("2"), Method: "tools/list"})
-	res, _ := list.Result.(map[string]any)
-	tools, _ := res["tools"].([]ToolDef)
-	want := map[string]string{
-		"public_list":   "limit is 1..50, default 20",
-		"public_search": "limit is 1..20, default 10",
-	}
-	for _, td := range tools {
-		if phrase, has := want[td.Name]; has {
-			if !toolDocContains(td, phrase) {
-				t.Errorf("%s description missing %q", td.Name, phrase)
-			}
-			delete(want, td.Name)
-		}
-	}
-	for name := range want {
-		t.Errorf("public tool %s not listed", name)
-	}
-}
-
 // document_get(mode='history') and the legacy document_history tool validate an explicit
 // limit strictly (1..50, default 20) before resolving the document or touching the DB.
 func TestDocumentHistoryLimitValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -253,7 +190,7 @@ func TestDocumentHistoryLimitValidation(t *testing.T) {
 // knowledge_search and knowledge_check_contradictions validate an explicit top_k strictly
 // (1..20 default 5, and 1..8 default 5) instead of silently clamping / falling back.
 func TestKnowledgeTopKLimitValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -327,7 +264,7 @@ func TestKnowledgeTopKLimitValidation(t *testing.T) {
 // knowledge_search max_snippet_chars (200..4000, default 1200) and context_pack token_budget
 // (400..8000, default 1200) validate explicit values strictly instead of silently clamping.
 func TestKnowledgeSnippetAndTokenBudgetValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -418,7 +355,7 @@ func TestKnowledgeSnippetAndTokenBudgetValidation(t *testing.T) {
 // document_get(mode="hit") validates before/after (0..40, default 6) and max_chars
 // (1..6000, default 1500) strictly instead of silently clamping them in buildHitItem.
 func TestDocumentGetHitContextValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -485,7 +422,7 @@ func TestDocumentGetHitContextValidation(t *testing.T) {
 // 1..30) instead of the raw args, and the internal proposal_list/conflict_list handlers validate
 // an explicit limit strictly (1..50, default 20) and guard a nil document service.
 func TestKnowledgeHealthProposalConflictListLimits(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -560,84 +497,11 @@ func TestKnowledgeHealthProposalConflictListLimits(t *testing.T) {
 	}
 }
 
-// public_get validates slug, mode and section line bounds strictly before touching the DB:
-// unknown modes no longer fall through to a full-text dump and line bounds are no longer
-// silently clamped.
-func TestPublicGetArgumentValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
-	call := func(args string) RPCResponse {
-		return srv.dispatchPublic(context.Background(), "axiqra", RPCRequest{
-			JSONRPC: "2.0", ID: []byte("1"), Method: "tools/call",
-			Params: []byte(`{"name":"public_get","arguments":` + args + `}`),
-		})
-	}
-
-	bad := []struct{ args, want string }{
-		{`{}`, "slug is required"},
-		{`{"slug":"  "}`, "slug is required"},
-		{`{"slug":"x","mode":"bogus"}`, "mode must be one of outline, section, full"},
-		{`{"slug":"x","mode":"bogus","start_line":0}`, "mode must be one of outline, section, full"},
-		{`{"slug":"x","mode":"section","start_line":0}`, "start_line must be between 1 and 100000"},
-		{`{"slug":"x","mode":"section","start_line":-1}`, "start_line must be between 1 and 100000"},
-		{`{"slug":"x","mode":"section","start_line":100001}`, "start_line must be between 1 and 100000"},
-		{`{"slug":"x","mode":"section","end_line":0}`, "end_line must be between 1 and 100000"},
-		{`{"slug":"x","mode":"section","end_line":100001}`, "end_line must be between 1 and 100000"},
-		{`{"slug":"x","mode":"section","start_line":5,"end_line":4}`, "end_line must be greater than or equal to start_line"},
-		{`{"slug":"x","mode":"section","start_line":5,"end_line":1}`, "end_line must be greater than or equal to start_line"},
-		{`{"slug":"x","mode":"outline","start_line":1}`, "start_line and end_line are only valid with mode=section"},
-		{`{"slug":"x","mode":"full","end_line":10}`, "start_line and end_line are only valid with mode=section"},
-		{`{"slug":"x","start_line":1}`, "start_line and end_line are only valid with mode=section"},
-	}
-	for _, tc := range bad {
-		r := call(tc.args)
-		if r.Error == nil || !strings.Contains(r.Error.Message, tc.want) {
-			t.Errorf("public_get %s: got %+v, want %q", tc.args, r.Error, tc.want)
-		}
-	}
-
-	ok := []string{
-		`{"slug":"x"}`,
-		`{"slug":"x","mode":"outline"}`,
-		`{"slug":"x","mode":"full"}`,
-		`{"slug":"x","mode":" SECTION "}`,
-		`{"slug":"x","mode":"section"}`,
-		`{"slug":"x","mode":"section","start_line":1}`,
-		`{"slug":"x","mode":"section","start_line":1,"end_line":1}`,
-		`{"slug":"x","mode":"section","start_line":100000,"end_line":100000}`,
-		`{"slug":"x","mode":"section","end_line":5}`,
-	}
-	for _, args := range ok {
-		r := call(args)
-		if r.Error == nil || !strings.Contains(r.Error.Message, "public service unavailable") {
-			t.Errorf("public_get %s: got %+v, want public service unavailable", args, r.Error)
-		}
-	}
-
-	list := srv.dispatchPublic(context.Background(), "axiqra", RPCRequest{JSONRPC: "2.0", ID: []byte("2"), Method: "tools/list"})
-	res, _ := list.Result.(map[string]any)
-	tools, _ := res["tools"].([]ToolDef)
-	found := false
-	for _, td := range tools {
-		if td.Name != "public_get" {
-			continue
-		}
-		found = true
-		for _, phrase := range []string{"outline|section|full", "1..100000", "only accepted with mode='section'"} {
-			if !toolDocContains(td, phrase) {
-				t.Errorf("public_get description missing %q", phrase)
-			}
-		}
-	}
-	if !found {
-		t.Error("public_get tool not listed")
-	}
-}
-
 // document_get(mode="hit") rejects more than 10 chunk_ids instead of silently truncating the
 // batch, and document_get(mode="section") validates an explicit max_chars strictly (1..6000,
 // omitted = unlimited) instead of passing 0/negative/oversized values straight to the slicer.
 func TestDocumentGetBatchAndSectionValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -726,7 +590,7 @@ func TestDocumentGetBatchAndSectionValidation(t *testing.T) {
 // rejected outside section mode, out-of-range or inverted lines are 400 before any DB access,
 // and the requested range must fit the actual document line count instead of being clamped.
 func TestDocumentGetSectionLineValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -854,7 +718,7 @@ func TestDocumentGetSectionLineValidation(t *testing.T) {
 // document_get rejects unknown modes instead of falling through to the full-document
 // default, and rejects optional arguments that the selected mode does not use.
 func TestDocumentGetModeAndArgumentScoping(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -989,7 +853,7 @@ func TestDocumentGetModeAndArgumentScoping(t *testing.T) {
 // room_read, conversation_read and conversation_search validate max_body_chars strictly
 // (1..4000, default 480) instead of silently clamping out-of-range values.
 func TestRoomAndSearchMaxBodyCharsValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -1065,7 +929,7 @@ func TestRoomAndSearchMaxBodyCharsValidation(t *testing.T) {
 // chunk_ids used to silently ignore chunk_id, and passing neither used to surface a misleading
 // "chunk_id must be a valid uuid" (or an empty batch result); blank chunk_ids items were skipped.
 func TestDocumentGetHitSelectorValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -1166,7 +1030,7 @@ func TestDocumentGetHitSelectorValidation(t *testing.T) {
 // with 400 "q must be at most 200 characters" on all four surfaces (REST list/search, MCP
 // conversation_list/conversation_search).
 func TestConversationQueryMaxRunesValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -1241,7 +1105,7 @@ func TestConversationQueryMaxRunesValidation(t *testing.T) {
 // (hit/section/outline/full); history and relations silently ignored them before. Non-history
 // modes now also report "document service unavailable" instead of panicking on a nil doc service.
 func TestDocumentGetKeyArgumentScopingAndNilServiceGuard(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -1315,7 +1179,7 @@ func TestDocumentGetKeyArgumentScopingAndNilServiceGuard(t *testing.T) {
 // non-string scope_id is rejected with 400 before the service check, while omitted/blank/null
 // values are treated as "no filter" and reach the nil memory service guard.
 func TestMemoryRecallScopeIDValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -1382,7 +1246,7 @@ func TestMemoryRecallScopeIDValidation(t *testing.T) {
 // before the service check; omitted/blank/null mean "no filter"; limit and scope_id keep
 // priority over the enum checks.
 func TestMemoryRecallEnumValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -1475,7 +1339,7 @@ func TestMemoryRecallEnumValidation(t *testing.T) {
 // the service check, while omitted/blank fields take their defaults and reach the nil memory
 // service guard instead of panicking on it.
 func TestMemoryRememberEnumValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -1586,7 +1450,7 @@ func TestMemoryRememberEnumValidation(t *testing.T) {
 // instead of being silently dropped, overlong values are rejected before any DB/service access,
 // and valid values still reach the nil memory service guard / official catalog listing.
 func TestMemoryRecallQueryAndTemplateListQValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),

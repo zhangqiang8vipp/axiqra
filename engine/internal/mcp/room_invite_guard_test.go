@@ -73,7 +73,7 @@ func TestNormalizeInviteRole(t *testing.T) {
 
 func TestInviteRoomMemberRejectsInvalidInputBeforeDB(t *testing.T) {
 	ctx := context.Background()
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ActorType: "user"}
 
 	checkErr := func(name string, err error, status int, msg string) {

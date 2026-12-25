@@ -465,8 +465,8 @@ func (s *Server) buildKnowledgeHealth(ctx context.Context, pc *domain.PrincipalC
 
 	var stale any = []any{}
 	staleCount := 0
-	if s.collabSvc != nil {
-		if st, err := s.collabSvc.ListStaleDocuments(ctx, pc); err == nil {
+	if s.docSvc != nil {
+		if st, err := s.docSvc.ListStaleDocuments(ctx, pc); err == nil {
 			stale = st
 			staleCount = len(st)
 		}

@@ -14,7 +14,7 @@ import (
 )
 
 func TestPureV2ToolsAndCompactProjections(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		ToolProfiles: []string{"reader", "writer", "publisher", "admin"},
 	}
@@ -122,15 +122,15 @@ func TestPureV2ToolsAndCompactProjections(t *testing.T) {
 }
 
 func TestToolSurfaceGovernanceAndDiscovery(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer", "publisher", "admin"}}
 	bg := context.Background()
 
-	// Total surface <= 46, every non-core toolset <= 8, core = 12, names unique/dot-free, annotations complete.
+	// Total surface = 42 across dual kernels (kb + orch + shared), every non-core toolset <= 8, core = 12.
 	allResp := srv.Dispatch(WithToolset(bg, "all"), pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/list"})
 	allTools := allResp.Result.(map[string]any)["tools"].([]ToolDef)
-	if len(allTools) != 46 {
-		t.Fatalf("expected 46 total tools, got %d", len(allTools))
+	if len(allTools) != 42 {
+		t.Fatalf("expected 42 total tools, got %d", len(allTools))
 	}
 	seen := map[string]bool{}
 	perToolset := map[string]int{}
@@ -279,7 +279,7 @@ func TestMCPE2EEKeyResolutionPrecedence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{}
 
 	t.Setenv(EnvE2EEPrivateKey, privEnv)
@@ -302,5 +302,37 @@ func TestMCPE2EEKeyResolutionPrecedence(t *testing.T) {
 	kid, pubOut, resPriv, err := srv.ResolveMCPKeyForEncrypt(context.Background(), pc, "", privParam)
 	if err != nil || pubOut != pubParam || resPriv != privParam || !strings.HasPrefix(kid, "sm2-") {
 		t.Fatalf("ResolveMCPKeyForEncrypt failed: kid=%s pub=%s err=%v", kid, pubOut, err)
+	}
+}
+
+func TestDualKernelToolFiltering(t *testing.T) {
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
+	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer", "admin"}}
+	list := func(kernel, toolset string) map[string]bool {
+		ctx := WithKernel(WithToolset(context.Background(), toolset), kernel)
+		resp := srv.Dispatch(ctx, pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/list"})
+		tools := resp.Result.(map[string]any)["tools"].([]ToolDef)
+		out := make(map[string]bool, len(tools))
+		for _, td := range tools {
+			out[td.Name] = true
+		}
+		return out
+	}
+
+	kb := list("kb", "all")
+	orch := list("orch", "all")
+	all := list("all", "all")
+
+	if len(all) != 42 {
+		t.Fatalf("unified all tools = %d, want 42", len(all))
+	}
+	if !kb["knowledge_search"] || !kb["document_patch"] || !kb["access_manage"] || kb["room_post"] || kb["template_run"] {
+		t.Fatalf("kb kernel filter mismatch: %+v", kb)
+	}
+	if !orch["room_post"] || !orch["conversation_task"] || !orch["template_run"] || !orch["access_manage"] || orch["knowledge_search"] || orch["document_patch"] {
+		t.Fatalf("orch kernel filter mismatch: %+v", orch)
+	}
+	if len(kb)+len(orch)-1 != len(all) { // access_manage is shared between both kernels
+		t.Fatalf("expected kb(%d)+orch(%d)-1 == all(%d)", len(kb), len(orch), len(all))
 	}
 }

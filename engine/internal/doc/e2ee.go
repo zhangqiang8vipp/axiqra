@@ -306,7 +306,6 @@ func (s *Service) PurgePlaintextHistory(ctx context.Context, pc *domain.Principa
 			_, _ = tx.Exec(ctx, `DELETE FROM document_chunks WHERE document_id = $1 AND (is_public_snapshot = TRUE OR e2ee_enabled = FALSE)`, docID)
 			_, _ = tx.Exec(ctx, `DELETE FROM document_proposals WHERE document_id = $1`, docID)
 			_, _ = tx.Exec(ctx, `DELETE FROM document_conflicts WHERE document_id = $1`, docID)
-			_, _ = tx.Exec(ctx, `UPDATE publications SET withdrawn_at = NOW(), is_current = FALSE WHERE source_document_id = $1 AND withdrawn_at IS NULL`, docID)
 		}
 		return s.authSvc.WriteAuditTx(ctx, tx, pc, "document.purge_plaintext", "document", &docID, "allow", "", map[string]any{"purged_versions": deletedVersions, "head_version": headVer, "e2ee": e2eeEnabled})
 	})

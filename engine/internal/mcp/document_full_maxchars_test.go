@@ -15,7 +15,7 @@ import (
 // DB access, and other modes still reject max_chars with the updated message.
 func TestDocumentGetFullMaxCharsValidation(t *testing.T) {
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	call := func(args string) *RPCError {
 		resp := srv.Dispatch(context.Background(), pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/call", Params: []byte(`{"name":"document_get","arguments":` + args + `}`)})
 		return resp.Error

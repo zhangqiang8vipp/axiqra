@@ -59,7 +59,7 @@ func TestParseConversationInviteListArgs(t *testing.T) {
 // conversation_manage validates list_invites / list_join_requests paging before the
 // db-unavailable check, so malformed calls always fail with a deterministic 400.
 func TestConversationManageInviteListPagingValidationWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),

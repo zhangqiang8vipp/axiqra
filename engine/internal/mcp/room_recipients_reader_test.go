@@ -49,7 +49,7 @@ func TestParseMCPRecipientHandles(t *testing.T) {
 func TestRoomPostRecipientHandleValidation(t *testing.T) {
 	over := strings.Repeat("a", mcpAgentHandleMaxBytes+1)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	cases := []struct {
 		name string
 		args string
@@ -133,7 +133,7 @@ func TestRoomReadReaderCursorValidation(t *testing.T) {
 }
 
 func TestRoomRecipientReaderDescriptions(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer"}}
 	resp := srv.Dispatch(context.Background(), pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/list"})
 	tools := resp.Result.(map[string]any)["tools"].([]ToolDef)

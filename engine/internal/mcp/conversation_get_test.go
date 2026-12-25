@@ -12,7 +12,7 @@ import (
 // conversation_manage action=get validates its selector before touching the DB and degrades
 // cleanly when no pool is configured (master plan §36).
 func TestConversationManageGetValidationWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -81,7 +81,7 @@ func TestConversationManageGetSQLConventions(t *testing.T) {
 }
 
 func TestConversationManageGetToolAdvertised(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	var manage *ToolDef
 	for i := range srv.tools {
 		if srv.tools[i].Name == "conversation_manage" {

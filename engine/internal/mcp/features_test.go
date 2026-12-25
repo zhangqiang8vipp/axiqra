@@ -18,7 +18,7 @@ func hasTool(tools []ToolDef, name string) bool {
 }
 
 func TestConversationTaskFeatureGate(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer"}}
 	ctx := WithToolset(context.Background(), "rooms")
 	req := RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/list"}

@@ -24,7 +24,7 @@ func templateTestPC(profiles ...string) *domain.PrincipalContext {
 }
 
 func TestWorkflowTemplateToolsAdvertisedInTemplatesToolset(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := templateTestPC()
 
 	// Default core toolset must NOT include template tools (keeps core at 11).
@@ -73,7 +73,7 @@ func TestWorkflowTemplateToolsAdvertisedInTemplatesToolset(t *testing.T) {
 }
 
 func TestTemplateWriteValidationWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := templateTestPC()
 	call := func(id, params string) RPCResponse {
 		return srv.Dispatch(context.Background(), pc, RPCRequest{JSONRPC: "2.0", ID: []byte(id), Method: "tools/call", Params: []byte(params)})
@@ -145,7 +145,7 @@ func TestTemplateWriteValidationWithoutDB(t *testing.T) {
 }
 
 func TestTemplateListAndGetBuiltinWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := templateTestPC()
 
 	resp := srv.Dispatch(context.Background(), pc, RPCRequest{
@@ -231,7 +231,7 @@ func TestTemplateListAndGetBuiltinWithoutDB(t *testing.T) {
 }
 
 func TestTemplateApplyValidationWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := templateTestPC()
 
 	// Reader-only principal cannot call template_apply even directly.
@@ -295,7 +295,7 @@ func toolResultText(resp RPCResponse) string {
 }
 
 func TestTemplateListLimitAndOffsetValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := templateTestPC()
 	call := func(args string) RPCResponse {
 		return srv.Dispatch(context.Background(), pc, RPCRequest{
@@ -329,7 +329,7 @@ func TestTemplateListLimitAndOffsetValidation(t *testing.T) {
 }
 
 func TestTemplateRunValidationAndStatus(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := templateTestPC()
 	call := func(id, params string) RPCResponse {
 		return srv.Dispatch(context.Background(), pc, RPCRequest{JSONRPC: "2.0", ID: []byte(id), Method: "tools/call", Params: []byte(params)})

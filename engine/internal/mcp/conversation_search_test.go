@@ -10,7 +10,7 @@ import (
 )
 
 func TestConversationSearchToolAdvertisedInRoomsToolset(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer", "publisher", "admin"}}
 
 	// Default core set stays at 11 and does not include conversation_search.
@@ -103,7 +103,7 @@ func TestConversationSearchToolAdvertisedInRoomsToolset(t *testing.T) {
 }
 
 func TestConversationSearchValidationWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -179,7 +179,7 @@ func TestConversationSearchValidationWithoutDB(t *testing.T) {
 }
 
 func TestConversationSearchConversationIDsValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -239,7 +239,7 @@ func TestConversationSearchConversationIDsValidation(t *testing.T) {
 }
 
 func TestConversationSearchRespectsFeatureFlag(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	srv.SetFeatures(map[string]bool{"conv_search": false})
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
 

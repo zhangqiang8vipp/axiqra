@@ -25,13 +25,13 @@ var aclGrantSubjectTypes = map[string]bool{
 }
 
 var aclGrantResourceTypes = map[string]bool{
-	"tenant": true, "workspace": true, "space": true, "document": true, "publication_site": true,
+	"tenant": true, "workspace": true, "space": true, "document": true,
 }
 
 const (
 	aclGrantRoleList         = "owner, admin, editor, commenter, viewer, publisher, member"
 	aclGrantSubjectTypeList  = "user, agent, group, public, share_token"
-	aclGrantResourceTypeList = "tenant, workspace, space, document, publication_site"
+	aclGrantResourceTypeList = "tenant, workspace, space, document"
 )
 
 type aclGrantInput struct {

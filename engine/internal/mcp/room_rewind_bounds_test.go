@@ -33,7 +33,7 @@ func TestRoomRewindRejectsMalformedArgsBeforeDB(t *testing.T) {
 		reasonMsg  = "reason must be at most 500 characters without control characters"
 		batchMsg   = "batch_id must be at most 64 bytes without whitespace or control characters"
 	)
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
 	anchor := uuid.NewString()
 

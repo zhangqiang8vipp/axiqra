@@ -12,7 +12,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/axiqra/engine/internal/auth"
-	"github.com/axiqra/engine/internal/components"
 	"github.com/axiqra/engine/internal/config"
 	"github.com/axiqra/engine/internal/db"
 	"github.com/axiqra/engine/internal/doc"
@@ -88,16 +87,12 @@ func TestBlobAccessHardeningLive(t *testing.T) {
 		t.Fatalf("seed workspace: %v", err)
 	}
 
-	catalog, err := components.LoadCoreCatalog()
-	if err != nil {
-		t.Fatalf("load catalog: %v", err)
-	}
 	store, err := storage.NewLocalVolumeStore(t.TempDir())
 	if err != nil {
 		t.Fatalf("local store: %v", err)
 	}
 	blobSvc := storage.NewService(appPool, store, 1<<20)
-	docSvc := doc.NewService(appPool, authSvc, catalog)
+	docSvc := doc.NewService(appPool, authSvc)
 	router := NewRouter(Services{
 		AppPool: appPool, AdminPool: adminPool, Auth: authSvc, Space: space.NewService(appPool, authSvc, 8),
 		Doc: docSvc, Blob: blobSvc,

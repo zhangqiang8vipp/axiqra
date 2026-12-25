@@ -11,7 +11,7 @@ import (
 
 func newTaskTestServer(t *testing.T) *Server {
 	t.Helper()
-	return NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	return NewServer(nil, nil, nil, nil, nil, nil)
 }
 
 func newTaskTestPC() *domain.PrincipalContext {

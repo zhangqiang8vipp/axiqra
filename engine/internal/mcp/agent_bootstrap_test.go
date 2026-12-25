@@ -119,7 +119,7 @@ func TestExtractJSONBundleFencedAndSkillPath(t *testing.T) {
 }
 
 func TestAgentBootstrapToolAndResourcesAreAdvertised(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer"}}
 	bg := context.Background()
 
@@ -180,7 +180,7 @@ func TestAgentBootstrapToolAndResourcesAreAdvertised(t *testing.T) {
 }
 
 func TestAgentBootstrapToolCallWithoutServicesFailsCleanly(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader"}}
 	params := json.RawMessage(`{"name":"agent_bootstrap_get","arguments":{"room":"demo","agent":"codex"}}`)
 	resp := srv.Dispatch(context.Background(), pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/call", Params: params})

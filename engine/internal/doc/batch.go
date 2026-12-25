@@ -2,7 +2,6 @@ package doc
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -105,7 +104,7 @@ func (s *Service) GetMany(ctx context.Context, pc *domain.PrincipalContext, ids 
 	txErr := s.pool.WithTenantTx(ctx, pc.TenantID, func(tx pgx.Tx) error {
 		rows, qerr := tx.Query(ctx, `
 			SELECT id, tenant_id, workspace_id, space_id, slug, title, summary, ownership_type, owner_principal_id,
-			       head_version, head_version_id, content_markdown, content_sha256, component_warnings, tags,
+			       head_version, head_version_id, content_markdown, content_sha256, tags,
 			       e2ee_enabled, e2ee_kid, e2ee_alg, lifecycle_status, security_epoch, created_at, updated_at
 			FROM documents
 			WHERE id = ANY($1::uuid[]) AND deleted_at IS NULL AND lifecycle_status != 'withdrawn'
@@ -116,9 +115,8 @@ func (s *Service) GetMany(ctx context.Context, pc *domain.PrincipalContext, ids 
 		defer rows.Close()
 		for rows.Next() {
 			var d Document
-			var warnRaw []byte
 			if serr := rows.Scan(&d.ID, &d.TenantID, &d.WorkspaceID, &d.SpaceID, &d.Slug, &d.Title, &d.Summary, &d.OwnershipType, &d.OwnerPrincipalID,
-				&d.HeadVersion, &d.HeadVersionID, &d.ContentMarkdown, &d.ContentSHA256, &warnRaw, &d.Tags,
+				&d.HeadVersion, &d.HeadVersionID, &d.ContentMarkdown, &d.ContentSHA256, &d.Tags,
 				&d.E2EEEnabled, &d.E2EEKID, &d.E2EEAlg, &d.LifecycleStatus, &d.SecurityEpoch, &d.CreatedAt, &d.UpdatedAt); serr != nil {
 				continue
 			}
@@ -126,7 +124,6 @@ func (s *Service) GetMany(ctx context.Context, pc *domain.PrincipalContext, ids 
 				errs[d.ID] = domain.NewError(http.StatusForbidden, domain.ErrForbiddenACL, "insufficient space permission (need viewer)", nil)
 				continue
 			}
-			_ = json.Unmarshal(warnRaw, &d.ComponentWarnings)
 			cp := d
 			docs[d.ID] = &cp
 		}

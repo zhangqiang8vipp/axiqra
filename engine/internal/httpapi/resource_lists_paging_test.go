@@ -15,21 +15,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/axiqra/engine/internal/auth"
 	"github.com/axiqra/engine/internal/domain"
-	"github.com/axiqra/engine/internal/pub"
-	"github.com/axiqra/engine/internal/registry"
 )
 
 func TestTimeIDCursorCodec(t *testing.T) {
 	if timeIDCursorMaxBytes != 256 {
 		t.Fatalf("timeIDCursorMaxBytes = %d, want 256", timeIDCursorMaxBytes)
 	}
-	if pub.SiteListDefaultLimit != 50 || pub.SiteListMaxLimit != 200 ||
-		registry.ComponentListDefaultLimit != 50 || registry.ComponentListMaxLimit != 200 ||
-		auth.PATListDefaultLimit != 50 || auth.PATListMaxLimit != 200 {
-		t.Fatalf("service limits mismatch: sites=%d/%d components=%d/%d pats=%d/%d",
-			pub.SiteListDefaultLimit, pub.SiteListMaxLimit,
-			registry.ComponentListDefaultLimit, registry.ComponentListMaxLimit,
-			auth.PATListDefaultLimit, auth.PATListMaxLimit)
+	if auth.PATListDefaultLimit != 50 || auth.PATListMaxLimit != 200 {
+		t.Fatalf("service limits mismatch: pats=%d/%d", auth.PATListDefaultLimit, auth.PATListMaxLimit)
 	}
 	id := uuid.New()
 	at := time.Unix(0, 1700000000123456789).UTC()
@@ -109,9 +102,9 @@ func TestParseTimeIDListQuery(t *testing.T) {
 }
 
 func TestKeysetListResponseShape(t *testing.T) {
-	noMore := keysetListResponse("sites", []string{}, 0, false, "stale")
+	noMore := keysetListResponse("items", []string{}, 0, false, "stale")
 	raw, _ := json.Marshal(noMore)
-	for _, want := range []string{`"sites":[]`, `"total":0`, `"has_more":false`, `"next_cursor":""`} {
+	for _, want := range []string{`"items":[]`, `"total":0`, `"has_more":false`, `"next_cursor":""`} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("no-more response %s missing %s", raw, want)
 		}
@@ -123,7 +116,7 @@ func TestKeysetListResponseShape(t *testing.T) {
 			t.Errorf("has-more response %s missing %s", raw, want)
 		}
 	}
-	emptyCursor := keysetListResponse("components", []string{}, 0, true, "")
+	emptyCursor := keysetListResponse("pats", []string{}, 0, true, "")
 	if emptyCursor["next_cursor"] != "" {
 		t.Errorf("has_more without rows must clear next_cursor, got %v", emptyCursor["next_cursor"])
 	}
@@ -137,9 +130,7 @@ func TestResourceListHandlersValidateBeforeDB(t *testing.T) {
 		path string
 		key  string
 	}{
-		"sites":      {r.listSites, "/api/v1/sites", "sites"},
-		"components": {r.listRegistryComponents, "/api/v1/registry/components", "components"},
-		"pats":       {r.listPATs, "/api/v1/pats", "pats"},
+		"pats": {r.listPATs, "/api/v1/pats", "pats"},
 	}
 	valid := encodeTimeIDCursor(timeIDCursor{at: time.Unix(0, 1700000000123456789).UTC(), id: uuid.New()})
 	for name, h := range handlers {
@@ -192,33 +183,13 @@ func TestResourceListSQLGuard(t *testing.T) {
 	}
 	handlerText := read("resource_lists_paging.go")
 	routerText := read("router_v2.go")
-	pubText := read("..", "pub", "comments_moderation.go")
-	registryText := read("..", "registry", "service.go")
 	authText := read("..", "auth", "session.go")
-	all := handlerText + "\n" + routerText + "\n" + pubText + "\n" + registryText + "\n" + authText
+	all := handlerText + "\n" + routerText + "\n" + authText
 	for _, want := range []string{
-		"parseTimeIDListQuery(req.URL.Query(), pub.SiteListDefaultLimit, pub.SiteListMaxLimit)",
-		"parseTimeIDListQuery(req.URL.Query(), registry.ComponentListDefaultLimit, registry.ComponentListMaxLimit)",
 		"parseTimeIDListQuery(req.URL.Query(), auth.PATListDefaultLimit, auth.PATListMaxLimit)",
-		"if r.svc.AppPool == nil || r.svc.Pub == nil {",
-		"if r.svc.AppPool == nil || r.svc.Registry == nil {",
 		"if r.svc.Auth == nil {",
 		`"db unavailable"`,
-		`r.mux.HandleFunc("GET /api/v1/sites", r.withAuth(r.listSites))`,
-		`r.mux.HandleFunc("GET /api/v1/registry/components", r.withAuth(r.listRegistryComponents))`,
 		`r.mux.HandleFunc("GET /api/v1/pats", r.withAuth(r.listPATs))`,
-		// sites service
-		"FROM publication_sites\n\t\t\tWHERE (NOT $1::boolean",
-		"ORDER BY created_at ASC, id ASC\n\t\t\tLIMIT $4",
-		"created_at > $2",
-		"created_at = $2 AND id > $3",
-		"SELECT COUNT(*) FROM publication_sites",
-		"page := &SitePage{Sites: []Site{}}",
-		// components service
-		"WHERE (NOT $1::boolean\n\t\t\t       OR p.created_at < $2",
-		"ORDER BY p.created_at DESC, p.id DESC\n\t\t\tLIMIT $4",
-		"SELECT COUNT(*) FROM component_packages",
-		"page := &ComponentPage{Components: []ComponentPackage{}}",
 		// pats service
 		"WHERE `+ownerFilter+`",
 		"const ownerFilter = `principal_id = $1 AND tenant_id = $2 AND credential_type = 'pat' AND revoked_at IS NULL`",
@@ -226,25 +197,19 @@ func TestResourceListSQLGuard(t *testing.T) {
 		"page := &PATPage{PATs: []PATSummary{}}",
 		"SELECT COUNT(*) FROM principal_credentials",
 		// responses
-		`keysetListResponse("sites", page.Sites, page.Total, page.HasMore, nextCursor)`,
-		`keysetListResponse("components", page.Components, page.Total, page.HasMore, nextCursor)`,
 		`keysetListResponse("pats", page.PATs, page.Total, page.HasMore, nextCursor)`,
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("resource list paging guard missing %q", want)
 		}
 	}
-	if strings.Count(all, "ORDER BY created_at ASC, id ASC") < 1 || strings.Count(all, "ORDER BY created_at DESC, id DESC") < 2 {
-		t.Errorf("expected keyset orderings not found")
+	if strings.Count(all, "ORDER BY created_at DESC, id DESC") < 1 {
+		t.Errorf("expected keyset ordering not found")
 	}
-	guarded := handlerText + "\n" + routerText + "\n" + pubText + "\n" + registryText + "\n" + authText
+	guarded := handlerText + "\n" + routerText + "\n" + authText
 	for _, banned := range []string{
 		"OFFSET ",
-		".ListSites(req.Context(), pc)",
-		".ListComponents(req.Context(), pc)",
 		".ListPATs(req.Context(), pc)",
-		`map[string]any{"sites": sites}`,
-		`map[string]any{"components": pkgs}`,
 		`map[string]any{"pats": pats}`,
 	} {
 		if strings.Contains(guarded, banned) {

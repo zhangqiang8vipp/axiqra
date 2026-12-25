@@ -17,7 +17,7 @@ func TestRoomPostToHumanAndTargetNodeValidation(t *testing.T) {
 	const toHumanMsg = "to_human must be a human handle or email of at most 254 bytes without whitespace or control characters"
 	const targetNodeMsg = "target_node must be a node id of at most 128 bytes without whitespace or control characters"
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 
 	bad := []struct {
 		name string
@@ -84,7 +84,7 @@ func TestRoomPostToHumanAndTargetNodeValidation(t *testing.T) {
 // TestRoomPostToHumanAndTargetNodeDescriptions guards the tool descriptions and product manual
 // sentences that document the to_human/target_node validation rules.
 func TestRoomPostToHumanAndTargetNodeDescriptions(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer"}}
 	resp := srv.Dispatch(context.Background(), pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/list"})
 	tools := resp.Result.(map[string]any)["tools"].([]ToolDef)

@@ -17,7 +17,7 @@ import (
 // any service) and accepts cursors minted by doc.EncodeDocumentListCursor.
 func TestDocumentListCursorValidation(t *testing.T) {
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	call := func(args string) *RPCError {
 		resp := srv.Dispatch(context.Background(), pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/call", Params: []byte(`{"name":"document_list","arguments":` + args + `}`)})
 		return resp.Error
@@ -50,7 +50,7 @@ func TestDocumentListCursorValidation(t *testing.T) {
 
 // document_list advertises keyset paging in its tool schema, description and manual.
 func TestDocumentListCursorContract(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	var desc string
 	var schema []byte
 	found := false

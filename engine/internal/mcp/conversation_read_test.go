@@ -77,7 +77,7 @@ func TestHandleRoomReadMentionValidation(t *testing.T) {
 }
 
 func TestConversationReadToolAdvertisesMentionFilter(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer"}}
 	resp := srv.Dispatch(context.Background(), pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/list"})
 	tools := resp.Result.(map[string]any)["tools"].([]ToolDef)
@@ -167,7 +167,7 @@ func TestReadToolsLimitValidation(t *testing.T) {
 			t.Fatalf("conversation_read %s without DB: %v", raw, err)
 		}
 	}
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	for _, tool := range []string{"room_read", "conversation_read"} {
 		resp := srv.Dispatch(context.Background(), pc, RPCRequest{
 			JSONRPC: "2.0", ID: []byte("1"), Method: "tools/call",

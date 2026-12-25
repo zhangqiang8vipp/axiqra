@@ -5,11 +5,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/axiqra/engine/internal/components"
 	"github.com/axiqra/engine/internal/security"
 )
 
-// Chunk is a structured, heading-aware, XCDP-extracted retrieval unit.
+// Chunk is a structured, heading-aware retrieval unit.
 type Chunk struct {
 	Index          int
 	BlockID        string
@@ -31,17 +30,9 @@ const (
 	maxChunkRunes = 1200
 )
 
-// ChunkDocument slices Markdown + XCDP blocks without splitting code fences, tables, or XCDP blocks.
-// L1/L2/L3 blocks are extracted into clean natural language (never executing JS).
-func ChunkDocument(catalog *components.Catalog, docTitle, spacePath, markdown string) []Chunk {
+// ChunkDocument slices Markdown without splitting code fences or tables.
+func ChunkDocument(docTitle, spacePath, markdown string) []Chunk {
 	lines := strings.Split(strings.ReplaceAll(markdown, "\r\n", "\n"), "\n")
-
-	// Pre-extract XCDP blocks indexed by start line
-	extracted, _ := catalog.ParseAndValidate(markdown)
-	blockByStart := make(map[int]components.ExtractedBlock, len(extracted))
-	for _, b := range extracted {
-		blockByStart[b.StartLine] = b
-	}
 
 	var chunks []Chunk
 	var headingStack []string
@@ -83,21 +74,6 @@ func ChunkDocument(catalog *components.Catalog, docTitle, spacePath, markdown st
 		lineNum := i + 1
 		line := lines[i]
 		trimmed := strings.TrimSpace(line)
-
-		// If this line starts an XCDP block, flush current prose and emit the block's semantic chunk
-		if blk, ok := blockByStart[lineNum]; ok && !inCode {
-			if curBuf.Len() > 0 {
-				emit(lineNum-1, "", curBuf.String())
-				curBuf.Reset()
-				curRunes = 0
-			}
-			curStart = blk.StartLine
-			emit(blk.EndLine, blk.BlockID, blk.SemanticText)
-			i = blk.EndLine - 1 // jump past closing fence
-			curStart = blk.EndLine + 1
-			curRunes = 0
-			continue
-		}
 
 		if strings.HasPrefix(trimmed, "```") {
 			inCode = !inCode

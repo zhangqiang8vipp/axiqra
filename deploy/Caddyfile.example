@@ -1,0 +1,35 @@
+# Example Caddy reverse proxy for single-process or split-kernel AXIQRA deployments.
+# Set API_DOMAIN (and optionally KB_DOMAIN / ORCH_DOMAIN) in your environment.
+
+{$API_DOMAIN:api.example.com} {
+    encode zstd gzip
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    reverse_proxy engine:8080 {
+        flush_interval -1
+        header_up X-Real-IP {remote_host}
+    }
+}
+
+# Split-kernel alternative (uncomment when using `--profile split`):
+# {$KB_DOMAIN:kb.example.com} {
+#     encode zstd gzip
+#     reverse_proxy engine-kb:8080 {
+#         flush_interval -1
+#         header_up X-Real-IP {remote_host}
+#     }
+# }
+#
+# {$ORCH_DOMAIN:orch.example.com} {
+#     encode zstd gzip
+#     reverse_proxy engine-orch:8080 {
+#         flush_interval -1
+#         header_up X-Real-IP {remote_host}
+#     }
+# }

@@ -11,7 +11,7 @@ import (
 // trimmed/lowercased, and non-string or values not matching [a-z0-9][a-z0-9_-]{0,31}
 // are rejected with 400 before any DB access.
 func TestTemplateListCategoryValidation(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := templateTestPC()
 	call := func(args string) RPCResponse {
 		return srv.Dispatch(context.Background(), pc, RPCRequest{

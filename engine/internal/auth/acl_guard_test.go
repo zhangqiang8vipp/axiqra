@@ -38,7 +38,7 @@ func TestNormalizeACLGrantInputRejectsInvalidArguments(t *testing.T) {
 		{"zero subject id", pc, "user", &uuid.Nil, "space", id, "viewer", "allow", http.StatusBadRequest, "subject_id must not be the zero uuid"},
 		{"missing subject id", pc, "user", nil, "space", id, "viewer", "allow", http.StatusBadRequest, "subject_id is required"},
 		{"bad role", pc, "user", &id, "space", id, "superuser", "allow", http.StatusBadRequest, "role must be one of owner, admin, editor, commenter, viewer, publisher, member"},
-		{"bad resource type", pc, "user", &id, "planet", id, "viewer", "allow", http.StatusBadRequest, "resource_type must be one of tenant, workspace, space, document, publication_site"},
+		{"bad resource type", pc, "user", &id, "planet", id, "viewer", "allow", http.StatusBadRequest, "resource_type must be one of tenant, workspace, space, document"},
 		{"zero resource id", pc, "user", &id, "space", uuid.Nil, "viewer", "allow", http.StatusBadRequest, "resource_id is required"},
 		{"bad effect reported before bad subject type", pc, "robot", &id, "space", id, "superuser", "maybe", http.StatusBadRequest, "effect must be allow or deny"},
 		{"bad role reported before bad resource type", pc, "user", &id, "planet", id, "superuser", "allow", http.StatusBadRequest, "role must be one of owner, admin, editor, commenter, viewer, publisher, member"},
@@ -90,7 +90,7 @@ func TestGrantACLValidInputStopsAtDBGuard(t *testing.T) {
 		{"normalized mixed case", " User ", &id, " Space ", " Viewer ", " ALLOW "},
 		{"blank effect defaults allow", "agent", &id, "workspace", "editor", ""},
 		{"public needs no subject id", "public", nil, "document", "viewer", "deny"},
-		{"share token needs no subject id", "share_token", nil, "publication_site", "viewer", "allow"},
+		{"share token needs no subject id", "share_token", nil, "space", "viewer", "allow"},
 		{"tenant owner role", "user", &id, "tenant", "owner", "allow"},
 	}
 	for _, tc := range valid {

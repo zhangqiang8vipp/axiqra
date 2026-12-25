@@ -12,7 +12,7 @@ import (
 func TestConversationManageMemberHandleValidation(t *testing.T) {
 	over := strings.Repeat("a", mcpAgentHandleMaxBytes+1)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	convID := uuid.NewString()
 	cases := []struct {
 		name string
@@ -51,7 +51,7 @@ func TestConversationManageMemberHandleValidation(t *testing.T) {
 }
 
 func TestConversationManageMemberDescriptions(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	var desc string
 	for _, td := range srv.tools {
 		if td.Name == "conversation_manage" {

@@ -191,7 +191,7 @@ func BuildConversationDigest(ctx context.Context, pool *db.Pool, docSvc *doc.Ser
 		"message_count": len(messages), "highlights": highlightCount,
 		"redacted": len(findings) > 0, "redaction_findings": len(findings),
 		"source_conversation_id": target.ID, "source_room": target.Room,
-		"hint": "Document is now searchable via knowledge_search/context_pack. Use publication_preview + publication_publish(auto_redact=true) to publish safely.",
+		"hint": "Document is now searchable via knowledge_search/context_pack.",
 	}
 
 	// Re-digesting a conversation updates the single traceable digest document instead of

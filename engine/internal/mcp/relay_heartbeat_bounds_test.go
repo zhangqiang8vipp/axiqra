@@ -12,7 +12,7 @@ import (
 // RelayHeartbeat bounds node_id, agent names and rooms_meta before the DB layer; overlong input is
 // 400 even when the server has no database (nil pool would otherwise be 503).
 func TestRelayHeartbeatRejectsOverlongFields(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New()}
 	ctx := context.Background()
 

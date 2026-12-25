@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/axiqra/engine/internal/auth"
-	"github.com/axiqra/engine/internal/components"
 	"github.com/axiqra/engine/internal/db"
 	"github.com/axiqra/engine/internal/domain"
 	"github.com/axiqra/engine/internal/guomi"
@@ -73,7 +72,6 @@ type Service struct {
 	appPool    *db.Pool
 	workerPool *db.Pool
 	authSvc    *auth.Service
-	catalog    *components.Catalog
 	embedder   EmbeddingAdapter
 	reranker   Reranker
 
@@ -98,12 +96,11 @@ func (s *Service) SetReranker(r Reranker) {
 	s.reranker = r
 }
 
-func NewService(appPool, workerPool *db.Pool, authSvc *auth.Service, catalog *components.Catalog, embedder EmbeddingAdapter) *Service {
+func NewService(appPool, workerPool *db.Pool, authSvc *auth.Service, embedder EmbeddingAdapter) *Service {
 	svc := &Service{
 		appPool:    appPool,
 		workerPool: workerPool,
 		authSvc:    authSvc,
-		catalog:    catalog,
 		embedder:   embedder,
 	}
 	newSearchCaches(svc)
@@ -149,7 +146,7 @@ func (s *Service) IndexDocument(ctx context.Context, tenantID, docID uuid.UUID) 
 		return nil
 	}
 
-	chunks := ChunkDocument(s.catalog, title, "", md)
+	chunks := ChunkDocument(title, "", md)
 	policy := ParseFrontmatterPolicy(slug, md)
 	shouldEmbed := policy.Vectorize && s.embedder != nil && s.embedder.Enabled()
 

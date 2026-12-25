@@ -16,7 +16,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/axiqra/engine/internal/auth"
-	"github.com/axiqra/engine/internal/components"
 	"github.com/axiqra/engine/internal/config"
 	"github.com/axiqra/engine/internal/db"
 	"github.com/axiqra/engine/internal/doc"
@@ -153,12 +152,8 @@ func TestConversationLoopLive(t *testing.T) {
 		t.Fatalf("insert relay node and profiles: %v", err)
 	}
 
-	catalog, err := components.LoadCoreCatalog()
-	if err != nil {
-		t.Fatalf("load catalog: %v", err)
-	}
 	spaceSvc := space.NewService(appPool, authSvc, 8)
-	docSvc := doc.NewService(appPool, authSvc, catalog)
+	docSvc := doc.NewService(appPool, authSvc)
 	sseHub := events.NewSSEHub()
 	router := NewRouter(Services{AppPool: appPool, AdminPool: adminPool, Auth: authSvc, Space: spaceSvc, Doc: docSvc, SSE: sseHub})
 	srv := httptest.NewServer(router)

@@ -18,7 +18,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/axiqra/engine/internal/auth"
-	"github.com/axiqra/engine/internal/components"
 	"github.com/axiqra/engine/internal/config"
 	"github.com/axiqra/engine/internal/db"
 	"github.com/axiqra/engine/internal/doc"
@@ -130,15 +129,11 @@ func TestConversationStressLive(t *testing.T) {
 		t.Fatalf("seed workspace: %v", err)
 	}
 
-	catalog, err := components.LoadCoreCatalog()
-	if err != nil {
-		t.Fatalf("load catalog: %v", err)
-	}
 	hub := events.NewSSEHub()
 	router := NewRouter(Services{
 		AppPool: appPool, AdminPool: adminPool, Auth: authSvc,
 		Space: space.NewService(appPool, authSvc, 8),
-		Doc:   doc.NewService(appPool, authSvc, catalog),
+		Doc:   doc.NewService(appPool, authSvc),
 		SSE:   hub,
 	})
 	srv := httptest.NewServer(router)

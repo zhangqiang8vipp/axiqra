@@ -38,7 +38,7 @@ func TestRetractionPathsReleaseClientMsgID(t *testing.T) {
 }
 
 func TestConversationSendAdvertisesSupersedesAndRewindAck(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	tools := srv.tools
 	var send, rewind *ToolDef
 	for i := range tools {

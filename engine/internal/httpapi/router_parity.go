@@ -447,7 +447,6 @@ func (r *Router) registerParityRoutes() {
 				UPDATE blobs SET lifecycle_state = 'orphan_marked'
 				WHERE id = $1 AND lifecycle_state = 'finalized' AND deleted_at IS NULL
 				  AND NOT EXISTS (SELECT 1 FROM blob_refs WHERE blob_id = $1)
-				  AND NOT EXISTS (SELECT 1 FROM widget_artifact_versions WHERE source_blob_id = $1 OR bundle_blob_id = $1)
 			`, id)
 			if err == nil && tag.RowsAffected() == 0 {
 				return domain.NewError(http.StatusConflict, domain.ErrConflict, "asset is in use or no longer available", nil)
@@ -464,7 +463,7 @@ func (r *Router) registerParityRoutes() {
 	// ============================================================
 	// 4. Private Preview Links (/preview/[token])
 	// ============================================================
-	r.registerStudioDocuments()
+	r.registerDocReviewRoutes()
 	r.mux.HandleFunc("GET /api/v1/documents/{id}/preview-links", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
 		docID, err := uuid.Parse(req.PathValue("id"))
 		if err != nil {
@@ -721,120 +720,31 @@ func (r *Router) registerParityRoutes() {
 	r.mux.HandleFunc("POST /api/v1/auth/reset-password", r.authResetPassword)
 
 	// ============================================================
-	// 8. Site Pages (/about etc.), Views, Stats, AI Config, Diagnostics
+	// 8. Stats, AI Config & Diagnostics
 	// ============================================================
-	r.mux.HandleFunc("GET /public/v1/pages/{slug}", func(w http.ResponseWriter, req *http.Request) {
-		slug := strings.TrimSpace(req.PathValue("slug"))
-		var title, subtitle, content string
-		var updatedAt time.Time
-		err := r.svc.AdminPool.QueryRow(req.Context(), `
-			SELECT title, subtitle, content_markdown, updated_at FROM site_pages WHERE slug = $1 AND tenant_id=(SELECT id FROM tenants ORDER BY created_at ASC LIMIT 1)
-		`, slug).Scan(&title, &subtitle, &content, &updatedAt)
-		if err != nil {
-			if slug == "about" {
-				domain.WriteJSON(w, http.StatusOK, map[string]any{
-					"slug":             "about",
-					"title":            "关于Axiqra",
-					"subtitle":         "在喧嚣之外，留一座思考的岛。",
-					"content_markdown": "Axiqra是一座面向个人创作者与团队的知识出版与协作空间。你可以自由地沉淀私有研究、组织多层知识空间、与团队共创，并通过 MCP 与 OAuth 2.1 将知识安全地连接到你信赖的 AI 工具。",
-				})
-				return
-			}
-			domain.WriteError(w, "", domain.WrapError(http.StatusNotFound, domain.ErrNotFound, "page not found", err))
-			return
-		}
-		domain.WriteJSON(w, http.StatusOK, map[string]any{
-			"slug":             slug,
-			"title":            title,
-			"subtitle":         subtitle,
-			"content_markdown": content,
-			"updated_at":       updatedAt,
-		})
-	})
-
-	r.mux.HandleFunc("GET /api/v1/pages/{slug}", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-		var title, subtitle, content string
-		err := r.svc.AppPool.WithTenantTx(req.Context(), pc.TenantID, func(tx pgx.Tx) error {
-			return tx.QueryRow(req.Context(), "SELECT title,subtitle,content_markdown FROM site_pages WHERE tenant_id=$1 AND slug=$2", pc.TenantID, req.PathValue("slug")).Scan(&title, &subtitle, &content)
-		})
-		if err == pgx.ErrNoRows {
-			domain.WriteError(w, pc.RequestID, domain.NewError(http.StatusNotFound, domain.ErrNotFound, "page not found", nil))
-			return
-		}
-		if err != nil {
-			domain.WriteError(w, pc.RequestID, err)
-			return
-		}
-		domain.WriteJSON(w, http.StatusOK, map[string]any{"title": title, "subtitle": subtitle, "content_markdown": content})
-	}))
-	r.mux.HandleFunc("PUT /api/v1/pages/{slug}", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-		slug := strings.TrimSpace(req.PathValue("slug"))
-		var in struct {
-			Title           string `json:"title"`
-			Subtitle        string `json:"subtitle"`
-			ContentMarkdown string `json:"content_markdown"`
-		}
-		if err := decodeRequiredJSONBody(req.Body, pagePutBodyMaxBytes, &in); err != nil {
-			domain.WriteError(w, pc.RequestID, err)
-			return
-		}
-		err := r.svc.AppPool.WithTenantTx(req.Context(), pc.TenantID, func(tx pgx.Tx) error {
-			_, err := tx.Exec(req.Context(), `
-				INSERT INTO site_pages (id, tenant_id, slug, title, subtitle, content_markdown, updated_at)
-				VALUES ($1, $2, $3, $4, $5, $6, NOW())
-				ON CONFLICT (tenant_id, slug) DO UPDATE SET title = EXCLUDED.title, subtitle = EXCLUDED.subtitle, content_markdown = EXCLUDED.content_markdown, updated_at = NOW()
-			`, domain.NewID(), pc.TenantID, slug, in.Title, in.Subtitle, in.ContentMarkdown)
-			return err
-		})
-		if err != nil {
-			domain.WriteError(w, pc.RequestID, err)
-			return
-		}
-		domain.WriteJSON(w, http.StatusOK, map[string]any{"status": "saved", "slug": slug})
-	}))
-
-	r.mux.HandleFunc("POST /public/v1/views/{slug}", func(w http.ResponseWriter, req *http.Request) {
-		slug := strings.TrimSpace(req.PathValue("slug"))
-		var tenantID uuid.UUID
-		if err := r.svc.AdminPool.QueryRow(req.Context(), `SELECT id FROM tenants ORDER BY created_at ASC LIMIT 1`).Scan(&tenantID); err != nil {
-			domain.WriteJSON(w, http.StatusOK, map[string]any{"view_count": 0})
-			return
-		}
-		var count int64
-		_ = r.svc.AdminPool.QueryRow(req.Context(), `
-			INSERT INTO post_views (id, tenant_id, slug, view_count, updated_at)
-			VALUES ($1, $2, $3, 1, NOW())
-			ON CONFLICT (tenant_id, slug) DO UPDATE SET view_count = post_views.view_count + 1, updated_at = NOW()
-			RETURNING view_count
-		`, domain.NewID(), tenantID, slug).Scan(&count)
-		domain.WriteJSON(w, http.StatusOK, map[string]any{"slug": slug, "view_count": count})
-	})
-
 	r.mux.HandleFunc("GET /api/v1/stats", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-		var spaceCnt, docCnt, pubCnt, blobCnt, orgCnt int
-		var totalViews int64
+		var spaceCnt, docCnt, blobCnt, orgCnt, convCnt, agentCnt int
 		err := r.svc.AppPool.WithTenantTx(req.Context(), pc.TenantID, func(tx pgx.Tx) error {
-			// 与工作台列表保持一致，排除旧版本、已撤回的发布快照及未完成的上传。
 			return tx.QueryRow(req.Context(), `
 				SELECT (SELECT COUNT(*) FROM spaces WHERE deleted_at IS NULL),
 				       (SELECT COUNT(*) FROM documents WHERE deleted_at IS NULL),
-				       (SELECT COUNT(*) FROM publications WHERE is_current AND visibility = 'public' AND withdrawn_at IS NULL),
 				       (SELECT COUNT(*) FROM blobs WHERE lifecycle_state = 'finalized' AND deleted_at IS NULL),
 				       (SELECT COUNT(*) FROM organizations),
-				       (SELECT COALESCE(SUM(view_count), 0) FROM post_views)
-			`).Scan(&spaceCnt, &docCnt, &pubCnt, &blobCnt, &orgCnt, &totalViews)
+				       (SELECT COUNT(*) FROM agent_conversations WHERE deleted_at IS NULL),
+				       (SELECT COUNT(*) FROM agent_profiles WHERE status = 'active')
+			`).Scan(&spaceCnt, &docCnt, &blobCnt, &orgCnt, &convCnt, &agentCnt)
 		})
 		if err != nil {
 			domain.WriteError(w, pc.RequestID, err)
 			return
 		}
 		domain.WriteJSON(w, http.StatusOK, map[string]any{
-			"spaces":        spaceCnt,
-			"documents":     docCnt,
-			"publications":  pubCnt,
-			"blobs":         blobCnt,
-			"organizations": orgCnt,
-			"total_views":   totalViews,
+			"spaces":         spaceCnt,
+			"documents":      docCnt,
+			"blobs":          blobCnt,
+			"organizations":  orgCnt,
+			"conversations":  convCnt,
+			"agent_profiles": agentCnt,
 		})
 	}))
 
@@ -925,7 +835,7 @@ func (r *Router) registerParityRoutes() {
 			"healthy":           report.Healthy,
 			"postgres_version":  strings.Fields(report.PGVersion)[1],
 			"rls_forced_tables": report.RLSForcedTables,
-			"xcdp_components":   r.svc.Catalog.Count(),
+			"mode":              r.svc.Mode,
 			"mcp_protocol":      mcp.ProtocolVersion,
 			"checked_at":        time.Now().UTC(),
 		})

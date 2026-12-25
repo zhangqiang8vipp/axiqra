@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   go-engine:
-    name: Go v2 Engine Tests
+    name: Go Dual-Kernel Engine Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     defaults:

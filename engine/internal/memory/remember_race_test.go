@@ -58,15 +58,14 @@ func TestRememberIdempotencyRaceRecoveryGuard(t *testing.T) {
 		t.Error("raw idempotency key must never be passed as a query parameter")
 	}
 
-	sql := read("..", "..", "migrations", "0035_agent_memories_idempotency_unique.sql")
+	sql := read("..", "..", "migrations", "0002_kb_kernel.sql")
 	for _, want := range []string{
-		"CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_memories_owner_idem_hash",
-		"ON agent_memories (tenant_id, owner_principal_id, source_hash)",
+		"CREATE UNIQUE INDEX uq_agent_memories_owner_idem_hash",
+		"ON agent_memories(tenant_id, owner_principal_id, source_hash)",
 		"WHERE source_hash LIKE 'idem:%';",
-		"DROP INDEX IF EXISTS uq_agent_memories_owner_idem_hash;",
 	} {
 		if !strings.Contains(sql, want) {
-			t.Errorf("migration 0035 missing %q", want)
+			t.Errorf("baseline 0002_kb_kernel.sql missing %q", want)
 		}
 	}
 }

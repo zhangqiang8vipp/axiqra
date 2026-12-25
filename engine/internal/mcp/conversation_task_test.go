@@ -50,7 +50,7 @@ func TestConversationTaskListQueryKeysetPaging(t *testing.T) {
 // conversation_task must validate every argument before touching the DB, accept the room
 // selector declared in its schema, and degrade cleanly when no DB is configured (master plan §35).
 func TestConversationTaskValidationWithoutDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{
 		TenantID:     uuid.New(),
 		ActorID:      uuid.New(),
@@ -136,7 +136,7 @@ func TestConversationTaskSQLConventions(t *testing.T) {
 }
 
 func TestConversationTaskToolAdvertisesRoomMembershipGate(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	var task *ToolDef
 	for i := range srv.tools {
 		if srv.tools[i].Name == "conversation_task" {

@@ -9,13 +9,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/axiqra/engine/internal/artifacts"
-	"github.com/axiqra/engine/internal/collab"
 	"github.com/axiqra/engine/internal/doc"
 	"github.com/axiqra/engine/internal/domain"
 	"github.com/axiqra/engine/internal/memory"
 	"github.com/axiqra/engine/internal/rag"
-	"github.com/axiqra/engine/internal/registry"
 )
 
 func (r *Router) registerExtendedRoutes() {
@@ -332,12 +329,12 @@ func (r *Router) registerExtendedRoutes() {
 			domain.WriteError(w, pc.RequestID, err)
 			return
 		}
-		pid, warnings, err := r.svc.Doc.CreateProposal(req.Context(), pc, id, in.BaseVersion, in.ProposedTitle, in.ContentMarkdown, in.Rationale)
+		pid, err := r.svc.Doc.CreateProposal(req.Context(), pc, id, in.BaseVersion, in.ProposedTitle, in.ContentMarkdown, in.Rationale)
 		if err != nil {
 			domain.WriteError(w, pc.RequestID, err)
 			return
 		}
-		domain.WriteJSON(w, http.StatusCreated, map[string]any{"proposal_id": pid, "warnings": warnings})
+		domain.WriteJSON(w, http.StatusCreated, map[string]any{"proposal_id": pid})
 	}))
 	r.mux.HandleFunc("GET /api/v1/documents/{id}/conflicts", r.withAuth(r.listDocumentConflicts))
 	r.mux.HandleFunc("POST /api/v1/conflicts/{id}/resolve", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
@@ -394,11 +391,8 @@ func (r *Router) registerExtendedRoutes() {
 	}))
 
 	// ============================================================
-	// Catalog, Memories, Sites, Publications Retract, Comments Moderation
+	// Memories (KB Kernel)
 	// ============================================================
-	r.mux.HandleFunc("GET /api/v1/catalog/components", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-		domain.WriteJSON(w, http.StatusOK, map[string]any{"count": r.svc.Catalog.Count(), "components": r.svc.Catalog.List()})
-	}))
 	r.mux.HandleFunc("GET /api/v1/memories", r.withAuth(r.listMemories))
 	r.mux.HandleFunc("POST /api/v1/memories", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
 		var in memory.RememberInput
@@ -425,83 +419,18 @@ func (r *Router) registerExtendedRoutes() {
 		}
 		domain.WriteJSON(w, http.StatusOK, map[string]any{"status": "confirmed"})
 	}))
-	r.mux.HandleFunc("GET /api/v1/sites", r.withAuth(r.listSites))
-	r.mux.HandleFunc("POST /api/v1/publications/{logical_id}/retract", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-		id, err := uuid.Parse(req.PathValue("logical_id"))
-		if err != nil {
-			domain.WriteError(w, pc.RequestID, domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid logical_publication_id", nil))
-			return
-		}
-		if err := r.svc.Pub.Retract(req.Context(), pc, id); err != nil {
-			domain.WriteError(w, pc.RequestID, err)
-			return
-		}
-		domain.WriteJSON(w, http.StatusOK, map[string]any{"status": "retracted"})
-	}))
-	r.mux.HandleFunc("GET /public/v1/sites/{handle}/posts/{slug}/comments", func(w http.ResponseWriter, req *http.Request) {
-		comments, err := r.svc.Pub.ListPublicComments(req.Context(), req.PathValue("handle"), req.PathValue("slug"))
-		if err != nil {
-			domain.WriteError(w, "", err)
-			return
-		}
-		domain.WriteJSON(w, http.StatusOK, map[string]any{"comments": comments})
-	})
-	r.mux.HandleFunc("POST /public/v1/sites/{handle}/posts/{slug}/comments", func(w http.ResponseWriter, req *http.Request) {
-		if !r.pubLimiter.Allow(req.RemoteAddr) {
-			w.WriteHeader(http.StatusTooManyRequests)
-			return
-		}
-		site, post, err := r.svc.Pub.GetPublicPost(req.Context(), req.PathValue("handle"), req.PathValue("slug"))
-		if err != nil {
-			domain.WriteError(w, "", err)
-			return
-		}
-		var in struct {
-			GuestName string `json:"guest_name"`
-			BodyText  string `json:"body_text"`
-		}
-		if err := decodeRequiredJSONBody(req.Body, publicCommentBodyMaxBytes, &in); err != nil {
-			domain.WriteError(w, "", err)
-			return
-		}
-		c, err := r.svc.Pub.SubmitComment(req.Context(), r.svc.AdminPool, site.ID, site.TenantID, post.LogicalPublicationID, in.GuestName, in.BodyText)
-		if err != nil {
-			domain.WriteError(w, "", err)
-			return
-		}
-		domain.WriteJSON(w, http.StatusCreated, c)
-	})
-	r.mux.HandleFunc("PATCH /api/v1/comments/{id}/moderate", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-		id, err := uuid.Parse(req.PathValue("id"))
-		if err != nil {
-			domain.WriteError(w, pc.RequestID, domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid comment id", nil))
-			return
-		}
-		var in struct {
-			Decision string `json:"decision"`
-		}
-		if err := decodeRequiredJSONBody(req.Body, commentModerateBodyMaxBytes, &in); err != nil {
-			domain.WriteError(w, pc.RequestID, err)
-			return
-		}
-		if err := r.svc.Pub.ModerateComment(req.Context(), pc, id, in.Decision); err != nil {
-			domain.WriteError(w, pc.RequestID, err)
-			return
-		}
-		domain.WriteJSON(w, http.StatusOK, map[string]any{"status": in.Decision})
-	}))
 
 	// ============================================================
-	// M2 Collaboration, WebSocket CRDT Relay, Webhooks, Ingestion, L3 Artifacts, Streaming Chat
+	// Annotations, Verifications (KB) & Invitations (Shared Auth)
 	// ============================================================
-	if r.svc.Collab != nil {
+	if r.svc.Doc != nil {
 		r.mux.HandleFunc("POST /api/v1/annotations", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-			var in collab.Annotation
+			var in doc.Annotation
 			if err := decodeRequiredJSONBody(req.Body, annotationCreateBodyMaxBytes, &in); err != nil {
 				domain.WriteError(w, pc.RequestID, err)
 				return
 			}
-			ann, err := r.svc.Collab.AddAnnotation(req.Context(), pc, in)
+			ann, err := r.svc.Doc.AddAnnotation(req.Context(), pc, in)
 			if err != nil {
 				domain.WriteError(w, pc.RequestID, err)
 				return
@@ -514,7 +443,7 @@ func (r *Router) registerExtendedRoutes() {
 				domain.WriteError(w, pc.RequestID, domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid document id", nil))
 				return
 			}
-			anchored, orphaned, err := r.svc.Collab.ReanchorAnnotations(req.Context(), pc, id)
+			anchored, orphaned, err := r.svc.Doc.ReanchorAnnotations(req.Context(), pc, id)
 			if err != nil {
 				domain.WriteError(w, pc.RequestID, err)
 				return
@@ -531,7 +460,7 @@ func (r *Router) registerExtendedRoutes() {
 				domain.WriteError(w, pc.RequestID, err)
 				return
 			}
-			rec, err := r.svc.Collab.VerifyDocument(req.Context(), pc, in.DocumentID, in.IntervalDays, in.Notes)
+			rec, err := r.svc.Doc.VerifyDocument(req.Context(), pc, in.DocumentID, in.IntervalDays, in.Notes)
 			if err != nil {
 				domain.WriteError(w, pc.RequestID, err)
 				return
@@ -539,13 +468,15 @@ func (r *Router) registerExtendedRoutes() {
 			domain.WriteJSON(w, http.StatusOK, rec)
 		}))
 		r.mux.HandleFunc("GET /api/v1/verifications/stale", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-			list, err := r.svc.Collab.ListStaleDocuments(req.Context(), pc)
+			list, err := r.svc.Doc.ListStaleDocuments(req.Context(), pc)
 			if err != nil {
 				domain.WriteError(w, pc.RequestID, err)
 				return
 			}
 			domain.WriteJSON(w, http.StatusOK, map[string]any{"stale_documents": list})
 		}))
+	}
+	if r.svc.Auth != nil {
 		r.mux.HandleFunc("POST /api/v1/invitations", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
 			var in struct {
 				ResourceType string    `json:"resource_type"`
@@ -558,7 +489,7 @@ func (r *Router) registerExtendedRoutes() {
 				domain.WriteError(w, pc.RequestID, err)
 				return
 			}
-			id, token, err := r.svc.Collab.CreateInvitation(req.Context(), pc, in.ResourceType, in.ResourceID, in.Role, in.MaxUses, in.TTLHours)
+			id, token, err := r.svc.Auth.CreateInvitation(req.Context(), pc, in.ResourceType, in.ResourceID, in.Role, in.MaxUses, in.TTLHours)
 			if err != nil {
 				domain.WriteError(w, pc.RequestID, err)
 				return
@@ -573,58 +504,12 @@ func (r *Router) registerExtendedRoutes() {
 				domain.WriteError(w, pc.RequestID, err)
 				return
 			}
-			resID, err := r.svc.Collab.AcceptInvitation(req.Context(), pc.EffectiveUserID(), in.Token)
+			resID, err := r.svc.Auth.AcceptInvitation(req.Context(), pc.EffectiveUserID(), in.Token)
 			if err != nil {
 				domain.WriteError(w, pc.RequestID, err)
 				return
 			}
 			domain.WriteJSON(w, http.StatusOK, map[string]any{"resource_id": resID})
-		}))
-		r.mux.HandleFunc("POST /api/v1/realtime/sessions", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-			var in struct {
-				DocumentID uuid.UUID `json:"document_id"`
-			}
-			if err := decodeRequiredJSONBody(req.Body, realtimeSessionBodyMaxBytes, &in); err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			sess, err := r.svc.Collab.StartRealtimeSession(req.Context(), pc, in.DocumentID)
-			if err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			domain.WriteJSON(w, http.StatusCreated, sess)
-		}))
-		r.mux.HandleFunc("GET /api/v1/realtime/sessions/{id}/ws", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-			id, err := uuid.Parse(req.PathValue("id"))
-			if err != nil {
-				domain.WriteError(w, pc.RequestID, domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid session id", nil))
-				return
-			}
-			_ = r.svc.WSHub.ServeWS(w, req, id, pc.ActorID,
-				func() { r.metrics.ActiveWSSessions.Add(1) },
-				func() { r.metrics.ActiveWSSessions.Add(-1) },
-			)
-		}))
-		r.mux.HandleFunc("POST /api/v1/realtime/sessions/{id}/flush", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-			id, err := uuid.Parse(req.PathValue("id"))
-			if err != nil {
-				domain.WriteError(w, pc.RequestID, domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid session id", nil))
-				return
-			}
-			var in struct {
-				ContentMarkdown string `json:"content_markdown"`
-			}
-			if err := decodeRequiredJSONBody(req.Body, realtimeFlushBodyMaxBytes, &in); err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			res, err := r.svc.Collab.FlushRealtimeSession(req.Context(), pc, id, in.ContentMarkdown)
-			if err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			domain.WriteJSON(w, http.StatusOK, res)
 		}))
 	}
 
@@ -689,22 +574,6 @@ func (r *Router) registerExtendedRoutes() {
 				return
 			}
 			domain.WriteJSON(w, http.StatusCreated, job)
-		}))
-	}
-
-	if r.svc.Artifacts != nil {
-		r.mux.HandleFunc("POST /api/v1/artifacts", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-			var in artifacts.RegisterVersionInput
-			if err := decodeRequiredJSONBody(req.Body, artifactRegisterBodyMaxBytes, &in); err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			res, err := r.svc.Artifacts.RegisterVersion(req.Context(), pc, in)
-			if err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			domain.WriteJSON(w, http.StatusCreated, res)
 		}))
 	}
 
@@ -813,72 +682,6 @@ func (r *Router) registerExtendedRoutes() {
 			fmt.Fprintf(w, "event: done\ndata: %s\n\n", string(b))
 			flusher.Flush()
 		}))
-		r.mux.HandleFunc("POST /public/v1/sites/{handle}/ask", func(w http.ResponseWriter, req *http.Request) {
-			if !r.pubLimiter.Allow(req.RemoteAddr) || !r.askLimiter.Allow("ask:"+req.RemoteAddr) {
-				w.Header().Set("Retry-After", "60")
-				domain.WriteError(w, "", domain.NewError(http.StatusTooManyRequests, domain.ErrRateLimited, "公共问答请求过于频繁，请稍后再试", nil))
-				return
-			}
-			if r.svc.Pub == nil {
-				domain.WriteError(w, "", domain.NewError(http.StatusServiceUnavailable, domain.ErrInternal, "publication service unavailable", nil))
-				return
-			}
-			handle := strings.TrimSpace(req.PathValue("handle"))
-			var in struct {
-				Question      string `json:"question"`
-				FocusSlug     string `json:"focus_slug,omitempty"`
-				FocusTitle    string `json:"focus_title,omitempty"`
-				FocusContent  string `json:"focus_content,omitempty"`
-				SelectionText string `json:"selection_text,omitempty"`
-				FocusOnly     bool   `json:"focus_only,omitempty"`
-			}
-			if err := decodeRequiredJSONBody(req.Body, 128<<10, &in); err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			if len([]rune(strings.TrimSpace(in.Question))) > 1000 {
-				domain.WriteError(w, "", domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "question too long (max 1000 chars)", nil))
-				return
-			}
-			site, posts, err := r.svc.Pub.ListPublicPosts(req.Context(), handle, 50)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			docs := make([]rag.PublicAskDoc, 0, len(posts))
-			for _, p := range posts {
-				if p.Visibility != "public" || p.WithdrawnAt != nil {
-					continue
-				}
-				md := p.SnapshotMarkdown
-				if md == "" {
-					md = p.FallbackMarkdown
-				}
-				docs = append(docs, rag.PublicAskDoc{
-					DocumentID: p.SourceDocumentID,
-					Slug:       p.Slug,
-					Title:      p.Title,
-					Summary:    p.Summary,
-					Markdown:   md,
-				})
-			}
-			res, err := r.svc.Chat.AnswerPublicSite(
-				req.Context(),
-				site.Handle,
-				docs,
-				in.Question,
-				in.FocusSlug,
-				"",
-				"",
-				in.SelectionText,
-				in.FocusOnly,
-			)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			domain.WriteJSON(w, http.StatusOK, res)
-		})
 		r.mux.HandleFunc("GET /api/v1/analytics/search-misses", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
 			misses, err := r.svc.RAG.ListSearchMisses(req.Context(), pc, 20)
 			if err != nil {
@@ -887,282 +690,5 @@ func (r *Router) registerExtendedRoutes() {
 			}
 			domain.WriteJSON(w, http.StatusOK, map[string]any{"search_misses": misses})
 		}))
-	}
-
-	// ============================================================
-	// M3 Component Registry, Template Registry, Billing/Usage, OIDC SSO & Full SCIM 2.0 CRUD
-	// ============================================================
-	if r.svc.Registry != nil {
-		r.mux.HandleFunc("GET /api/v1/registry/components", r.withAuth(r.listRegistryComponents))
-		r.mux.HandleFunc("POST /api/v1/registry/components", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-			var in registry.PublishComponentInput
-			if err := decodeRequiredJSONBody(req.Body, registryComponentBodyMaxBytes, &in); err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			pkg, err := r.svc.Registry.PublishComponent(req.Context(), pc, in)
-			if err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			domain.WriteJSON(w, http.StatusCreated, pkg)
-		}))
-		r.mux.HandleFunc("GET /api/v1/templates", r.withAuth(r.listRegistryTemplates))
-
-		r.mux.HandleFunc("POST /api/v1/templates", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-			var in struct {
-				ScopeType       string     `json:"scope_type"`
-				ScopeID         *uuid.UUID `json:"scope_id"`
-				Slug            string     `json:"slug"`
-				Title           string     `json:"title"`
-				Description     string     `json:"description"`
-				ContentMarkdown string     `json:"content_markdown"`
-				Variables       []string   `json:"variables"`
-			}
-			if err := decodeRequiredJSONBody(req.Body, templateCreateBodyMaxBytes, &in); err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			tpl, err := r.svc.Registry.CreateTemplate(req.Context(), pc, in.ScopeType, in.ScopeID, in.Slug, in.Title, in.Description, in.ContentMarkdown, in.Variables)
-			if err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			domain.WriteJSON(w, http.StatusCreated, tpl)
-		}))
-		r.mux.HandleFunc("POST /api/v1/templates/{id}/instantiate", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-			tplID, err := uuid.Parse(req.PathValue("id"))
-			if err != nil {
-				domain.WriteError(w, pc.RequestID, domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid template id", nil))
-				return
-			}
-			var in struct {
-				SpaceID uuid.UUID         `json:"space_id"`
-				Title   string            `json:"title"`
-				Slug    string            `json:"slug"`
-				Values  map[string]string `json:"values"`
-			}
-			if err := decodeRequiredJSONBody(req.Body, templateInstantiateBodyMaxBytes, &in); err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			d, err := r.svc.Registry.InstantiateTemplate(req.Context(), pc, tplID, in.SpaceID, in.Title, in.Slug, in.Values)
-			if err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			domain.WriteJSON(w, http.StatusCreated, d)
-		}))
-	}
-
-	if r.svc.Commerce != nil {
-		scimAuth := func(req *http.Request) (uuid.UUID, error) {
-			hdr := strings.TrimSpace(req.Header.Get("Authorization"))
-			if !strings.HasPrefix(strings.ToLower(hdr), "bearer ") {
-				return uuid.Nil, domain.NewError(http.StatusUnauthorized, domain.ErrUnauthorized, "missing SCIM bearer token", nil)
-			}
-			return r.svc.Commerce.AuthenticateSCIM(req.Context(), strings.TrimSpace(hdr[7:]))
-		}
-		r.mux.HandleFunc("GET /api/v1/usage", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-			sum, err := r.svc.Commerce.GetUsageSummary(req.Context(), pc)
-			if err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			domain.WriteJSON(w, http.StatusOK, sum)
-		}))
-		r.mux.HandleFunc("POST /api/v1/sso/providers", r.withAuth(func(w http.ResponseWriter, req *http.Request, pc *domain.PrincipalContext) {
-			var in struct {
-				Protocol       string   `json:"protocol"`
-				Name           string   `json:"name"`
-				IssuerURL      string   `json:"issuer_url"`
-				ClientID       string   `json:"client_id"`
-				ClientSecret   string   `json:"client_secret"`
-				AllowedDomains []string `json:"allowed_domains"`
-			}
-			if err := decodeRequiredJSONBody(req.Body, 64<<10, &in); err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			p, err := r.svc.Commerce.RegisterSSOProvider(req.Context(), pc, in.Protocol, in.Name, in.IssuerURL, in.ClientID, in.ClientSecret, in.AllowedDomains)
-			if err != nil {
-				domain.WriteError(w, pc.RequestID, err)
-				return
-			}
-			domain.WriteJSON(w, http.StatusCreated, p)
-		}))
-		r.mux.HandleFunc("GET /api/v1/sso/login/{provider_id}", func(w http.ResponseWriter, req *http.Request) {
-			pid, err := uuid.Parse(req.PathValue("provider_id"))
-			if err != nil {
-				domain.WriteError(w, "", domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid provider_id", nil))
-				return
-			}
-			redir := req.URL.Query().Get("redirect_uri")
-			if redir == "" {
-				redir = r.svc.PublicBaseURL + "/api/v1/sso/callback"
-			}
-			res, err := r.svc.Commerce.BuildOIDCAuthURL(req.Context(), pid, redir)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			domain.WriteJSON(w, http.StatusOK, res)
-		})
-		r.mux.HandleFunc("GET /scim/v2/Users", func(w http.ResponseWriter, req *http.Request) {
-			tid, err := scimAuth(req)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			res, err := r.svc.Commerce.ListSCIMUsers(req.Context(), tid, 1, 50)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			w.Header().Set("Content-Type", "application/scim+json")
-			domain.WriteJSON(w, http.StatusOK, res)
-		})
-		r.mux.HandleFunc("POST /scim/v2/Users", func(w http.ResponseWriter, req *http.Request) {
-			tid, err := scimAuth(req)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			var in struct {
-				UserName    string `json:"userName"`
-				DisplayName string `json:"displayName"`
-				Active      *bool  `json:"active"`
-			}
-			if err := decodeRequiredJSONBody(req.Body, 64<<10, &in); err != nil {
-				if !jsonBodyTooLarge(err) {
-					err = domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid SCIM JSON", nil)
-				}
-				domain.WriteError(w, "", err)
-				return
-			}
-			active := true
-			if in.Active != nil {
-				active = *in.Active
-			}
-			u, err := r.svc.Commerce.ProvisionSCIMUser(req.Context(), tid, in.UserName, in.DisplayName, active)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			w.Header().Set("Content-Type", "application/scim+json")
-			domain.WriteJSON(w, http.StatusCreated, u)
-		})
-		r.mux.HandleFunc("GET /scim/v2/Users/{id}", func(w http.ResponseWriter, req *http.Request) {
-			tid, err := scimAuth(req)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			uid, err := uuid.Parse(req.PathValue("id"))
-			if err != nil {
-				domain.WriteError(w, "", domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid user id", nil))
-				return
-			}
-			u, err := r.svc.Commerce.GetSCIMUser(req.Context(), tid, uid)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			w.Header().Set("Content-Type", "application/scim+json")
-			domain.WriteJSON(w, http.StatusOK, u)
-		})
-		r.mux.HandleFunc("PATCH /scim/v2/Users/{id}", func(w http.ResponseWriter, req *http.Request) {
-			tid, err := scimAuth(req)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			uid, err := uuid.Parse(req.PathValue("id"))
-			if err != nil {
-				domain.WriteError(w, "", domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid user id", nil))
-				return
-			}
-			var in struct {
-				DisplayName *string `json:"displayName"`
-				Active      *bool   `json:"active"`
-			}
-			if err := decodeRequiredJSONBody(req.Body, 64<<10, &in); err != nil {
-				if !jsonBodyTooLarge(err) {
-					err = domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid SCIM JSON", nil)
-				}
-				domain.WriteError(w, "", err)
-				return
-			}
-			u, err := r.svc.Commerce.PatchSCIMUser(req.Context(), tid, uid, in.DisplayName, in.Active)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			w.Header().Set("Content-Type", "application/scim+json")
-			domain.WriteJSON(w, http.StatusOK, u)
-		})
-		r.mux.HandleFunc("DELETE /scim/v2/Users/{id}", func(w http.ResponseWriter, req *http.Request) {
-			tid, err := scimAuth(req)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			uid, err := uuid.Parse(req.PathValue("id"))
-			if err != nil {
-				domain.WriteError(w, "", domain.NewError(http.StatusBadRequest, domain.ErrBadRequest, "invalid user id", nil))
-				return
-			}
-			if err := r.svc.Commerce.DeleteSCIMUser(req.Context(), tid, uid); err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			w.WriteHeader(http.StatusNoContent)
-		})
-	}
-
-	// ============================================================
-	// M2/M3 Open Web Federation: WebFinger, ActivityPub Actor/Outbox/Inbox
-	// ============================================================
-	if r.svc.Network != nil {
-		r.mux.HandleFunc("GET /.well-known/webfinger", func(w http.ResponseWriter, req *http.Request) {
-			res, err := r.svc.Network.ResolveWebFinger(req.Context(), req.URL.Query().Get("resource"))
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			w.Header().Set("Content-Type", "application/jrd+json")
-			domain.WriteJSON(w, http.StatusOK, res)
-		})
-		r.mux.HandleFunc("GET /ap/actors/{handle}", func(w http.ResponseWriter, req *http.Request) {
-			actor, err := r.svc.Network.GetPublicActor(req.Context(), req.PathValue("handle"))
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			w.Header().Set("Content-Type", "application/activity+json")
-			domain.WriteJSON(w, http.StatusOK, actor)
-		})
-		r.mux.HandleFunc("GET /ap/actors/{handle}/outbox", func(w http.ResponseWriter, req *http.Request) {
-			box, err := r.svc.Network.GetPublicOutbox(req.Context(), req.PathValue("handle"))
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			w.Header().Set("Content-Type", "application/activity+json")
-			domain.WriteJSON(w, http.StatusOK, box)
-		})
-		r.mux.HandleFunc("POST /ap/actors/{handle}/inbox", func(w http.ResponseWriter, req *http.Request) {
-			body, err := readBoundedRawBody(req.Body, activityPubInboxMaxBytes)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			res, err := r.svc.Network.ReceiveInboxActivity(req.Context(), req.PathValue("handle"), body)
-			if err != nil {
-				domain.WriteError(w, "", err)
-				return
-			}
-			domain.WriteJSON(w, http.StatusAccepted, res)
-		})
 	}
 }

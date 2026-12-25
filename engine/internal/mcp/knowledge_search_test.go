@@ -180,7 +180,7 @@ func TestStripDocTitleFromASTPath(t *testing.T) {
 }
 
 func TestKnowledgeSearchDiscoveryPriority(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer", "publisher", "admin"}}
 	bg := context.Background()
 	list := srv.Dispatch(bg, pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/list"})
@@ -246,7 +246,7 @@ func TestKnowledgeSearchDiscoveryPriority(t *testing.T) {
 }
 
 func TestKnowledgeSearchAndDocumentGetSchemasExposeTokenSavingParams(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{ToolProfiles: []string{"reader", "writer"}}
 	resp := srv.Dispatch(context.Background(), pc, RPCRequest{JSONRPC: "2.0", ID: []byte("1"), Method: "tools/list"})
 	tools := resp.Result.(map[string]any)["tools"].([]ToolDef)

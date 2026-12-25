@@ -137,7 +137,7 @@ func TestConversationSearchLive(t *testing.T) {
 		t.Fatalf("seed conversations: %v", err)
 	}
 
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	srv.SetDB(appPool)
 	pc := &domain.PrincipalContext{TenantID: tenantID, ActorID: userID, ActorType: "user", Scopes: map[string]bool{"*": true}}
 	call := func(args map[string]any) (map[string]any, error) {

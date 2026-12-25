@@ -12,7 +12,7 @@ import (
 )
 
 func TestRoomCloseSummaryBoundsBeforeDB(t *testing.T) {
-	srv := NewServer(nil, nil, nil, nil, nil, nil, nil, nil)
+	srv := NewServer(nil, nil, nil, nil, nil, nil)
 	pc := &domain.PrincipalContext{TenantID: uuid.New(), ActorID: uuid.New(), ToolProfiles: []string{"reader", "writer"}}
 
 	tooLong := strings.Repeat("a", roomPostBodyMaxBytes+1)
