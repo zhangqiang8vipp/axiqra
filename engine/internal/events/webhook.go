@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -172,7 +173,7 @@ func (w *WebhookService) DeliverEvent(ctx context.Context, env domain.EventEnvel
 	ts := strconv.FormatInt(time.Now().UTC().Unix(), 10)
 
 	for _, h := range hooks {
-		body, merr := formatWebhookBody(h.url, env)
+		body, merr := json.Marshal(env)
 		if merr != nil {
 			continue
 		}

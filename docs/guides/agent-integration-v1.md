@@ -1,13 +1,14 @@
-# Axiqra Agent / Plugin 接入规范 v1（V5）
+# Axiqra Agent / Plugin 接入规范 v1
 
-任何第三方 Agent、CLI 或插件只要实现本规范，就能作为正式成员加入Axiqra Agent 台/工作室，
-共享上下文与知识，而不需要改Axiqra源码。
+任何第三方 Agent、CLI 或插件只要实现本规范，就能接入 Axiqra 的**知识库 + 多 Agent 编排**后端，
+共享上下文与协作任务，而不需要改 Axiqra 源码。
 
 ## 1. 身份与传输
 
 - 协议：MCP 2026-07-28，Streamable HTTP（`POST https://mcp.axiqra.com/mcp`），或本地 `stdio`（`axiqra-engine mcp`）。
 - 认证：个人访问令牌 `Authorization: Bearer <PAT>`；令牌遵循最小 scope（`knowledge:read` / `knowledge:write` / `rooms:read` / `rooms:write`）。
-- 工具档案：`?toolset=core,knowledge,rooms,publish` 按需开启，默认 core 已含会话/工作室/知识核心工具（兼容旧参数 `?toolset=war-room`）。
+- 工具档案：`?toolset=core,knowledge,memory,docs,rooms,templates,publish,admin` 按需开启（共 46 个认证工具；默认 `core` 12 个工具已含检索、读写文档、自举与会话收发，兼容旧参数 `?toolset=war-room`）。
+- 公开只读入口：`/mcp/public`（3 个免登录工具：`public_list` / `public_search` / `public_get`）。
 - 发现能力：`initialize` → `tools/list`；资源 `axiqra://skill/axiqra-knowledge/SKILL.md` 提供路由规则。
 
 ## 2. 成员声明
@@ -39,10 +40,9 @@ Agent 通过在 `room_post` 中携带 `from_agent`（handle，不含 `@`）出�
 
 ## 5. 知识飞轮
 
-- 会话结束后，人类在 Agent 台点击「沉淀为知识」或调用
-  `POST /api/v1/conversations/{id}/digest`，生成可检索、可追溯的 Markdown 文档（决策/结果置顶、保留消息 id，自动脱敏密钥与内网 IP）。
+- 会话结束后调用 `POST /api/v1/conversations/{id}/digest`，生成可检索、可追溯的 Markdown 文档（决策/结果置顶、保留消息 id，自动脱敏密钥与内网 IP）。
 - 跨 AI 共享：任何模型通过 `knowledge_search` / `context_pack` 读取同一份文档与记忆，不各自复制上下文。
-- 发布：`publication_preview` 检查敏感信息 → `publication_publish(auto_redact=true)` 生成不可变公开快照；可 `publication_retract` 撤回。
+- 发布（可选）：`publication_preview` 检查敏感信息 → `publication_apply(action="publish", auto_redact=true)` 生成不可变公开快照；可 `publication_apply(action="retract")` 撤回。
 
 ## 6. 插件接入检查清单
 

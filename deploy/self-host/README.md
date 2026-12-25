@@ -1,6 +1,6 @@
 # AXIQRA 5-Minute Self-Host Guide
 
-Run your own sovereign **Go v2 + PostgreSQL 18 ParadeDB (BM25 + pgvector) + 40-tool MCP** server on any Linux/ARM64/x86_64 VPS with Docker.
+Run your own sovereign **Go v2 + PostgreSQL 18 ParadeDB (BM25 + pgvector) + 46-tool MCP (+3 public read-only)** server on any Linux/ARM64/x86_64 VPS with Docker.
 
 ## 1. Clone & Configure
 

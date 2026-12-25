@@ -1,6 +1,6 @@
 # AXIQRA 检索评测集
 
-`docs/eval/retrieval-eval.json` 是线上 MCP `knowledge_search` 的回归评测集。每个用例检查 Top1 的 `document_id` 必须命中可接受集合，并且 `ast_path` 包含指定锚点。
+`docs/ops/eval/retrieval-eval.json` 是线上 MCP `knowledge_search` 的回归评测集。每个用例检查 Top1 的 `document_id` 必须命中可接受集合，并且 `ast_path` 包含指定锚点。
 
 ## 运行
 
@@ -9,7 +9,7 @@
 ```powershell
 $env:AXIQRA_TOKEN = "你的 PAT"
 cd engine
-go run ./cmd/axiqra-eval -cases ..\docs\eval\retrieval-eval.json -url https://mcp.axiqra.com/mcp -json-out eval-report.json
+go run ./cmd/axiqra-eval -cases ..\docs\ops\eval\retrieval-eval.json -url https://mcp.axiqra.com/mcp -json-out eval-report.json
 ```
 
 如果本机走代理，请先设置 `HTTPS_PROXY` / `HTTP_PROXY`。也可以使用 `-header-file` 读取 curl 风格请求头文件里的 `Authorization`，避免把 PAT 放进命令行。

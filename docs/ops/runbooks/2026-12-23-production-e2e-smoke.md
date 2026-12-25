@@ -1,6 +1,6 @@
 # 生产端到端冒烟：Feature Flag 用户级覆盖 + Agent 档案 CRUD（2026-12-23）
 
-范围：在生产环境（`https://axiqra.com/api/engine/api/v1`）通过真实 PAT 验证两项此前只在本地 live 测试覆盖的链路。测试数据在验证结束后全部清理，生产库恢复验证前状态。
+范围：在生产后端 API（`https://mcp.axiqra.com/api/v1`）通过真实 PAT 验证此前只在本地 live 测试覆盖的链路。测试数据在验证结束后全部清理，生产库恢复验证前状态。
 
 ## 1. 验证前生产状态
 
@@ -62,7 +62,7 @@ WHERE tenant_id = '01a27ccc-f9ae-7150-90f7-2e0997e6a521'
 
 ## 5. 复现方式
 
-使用本机 PAT 经站点代理调用 REST（脚本不落库，放在 `$env:TEMP\xy-prod-e2e-smoke.ps1`）：
+使用本机 PAT 调用后端 REST API（脚本不落库，放在 `$env:TEMP\xy-prod-e2e-smoke.ps1`）：
 
 1. `GET /features` → `PUT /features/conv_tasks`（user 级 false）→ `GET /features` 与 `/conversations/<不存在 id>/tasks` → `DELETE` 覆盖 → 复查。
 2. `POST /agents` → `GET ?scope=mine` → `PATCH` → `DELETE` → `GET ?scope=mine`。

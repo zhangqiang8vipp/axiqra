@@ -145,7 +145,7 @@ type EventBroadcaster interface {
 	BroadcastScoped(tenantID uuid.UUID, eventType string, payload any, recipients map[uuid.UUID]struct{})
 }
 
-// Server implements MCP 2026-07-28 stateless Streamable HTTP + stdio over the 11 core tools and XCDP resources.
+// Server implements MCP 2026-07-28 stateless Streamable HTTP + stdio over 12 core tools (46 authenticated tools total with optional toolsets) and XCDP resources.
 type Server struct {
 	authSvc       *auth.Service
 	spaceSvc      *space.Service
@@ -471,7 +471,6 @@ func (s *Server) Dispatch(ctx context.Context, pc *domain.PrincipalContext, req 
 					{"uri": "axiqra://skill/axiqra-knowledge/manifest.json", "name": "AXIQRA Knowledge Skill Manifest", "description": "Machine-readable skill manifest for client auto-install.", "mimeType": "application/json", "icons": axiqraServerIcons()},
 					{"uri": "axiqra://bootstrap/current", "name": "Effective Agent Bootstrap Config (personal > project > org > AXIQRA global)", "description": "Merged MCP, rules and skills bundle from the four cloud bootstrap layers; supports ?room=&agent=&project_space_id=.", "mimeType": "application/json"},
 					{"uri": "axiqra://guide/product-manual", "name": "AXIQRA Product Manual & Workflow Playbook (Read Once)", "mimeType": "text/markdown"},
-					s.warRoomWatchAppResourceEntry(),
 					{"uri": "axiqra://tools/catalog", "name": "Available MCP Tools Catalog (Lightweight; Read Before Loading Optional Toolsets)", "mimeType": "application/json"},
 					{"uri": "axiqra://spaces/tree", "name": "Readable Knowledge Spaces Tree", "mimeType": "application/json"},
 					{"uri": "axiqra://memories/confirmed", "name": "Scoped Long-Term Memories", "mimeType": "application/json"},
@@ -492,9 +491,6 @@ func (s *Server) Dispatch(ctx context.Context, pc *domain.PrincipalContext, req 
 			URI string `json:"uri"`
 		}
 		_ = json.Unmarshal(req.Params, &p)
-		if p.URI == warRoomWatchAppURI {
-			return s.readWarRoomWatchAppResource(req.ID)
-		}
 		if resp, ok := s.readDynamicResource(ctx, pc, req.ID, p.URI); ok {
 			return resp
 		}

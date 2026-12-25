@@ -1,7 +1,7 @@
 # Task Orchestration v2（对标 ORCA 编排，超越项落地）
 
 日期：2026-12-24
-范围：仅后端（engine / MCP / REST / 迁移 0036）。桌面端 UI 不在本次范围。
+范围：纯后端（engine / MCP / REST / 迁移 0036–0038）。
 
 ## 目标
 把 AXIQRA「小黑板 / 作战室」从“可认领的留言板”升级为多智能体任务编排底座，功能面上对齐并超过 ORCA 的 orchestration（ORCA 该能力仍标 Experimental、本地单团队）：
